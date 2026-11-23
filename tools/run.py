@@ -11,6 +11,9 @@ frames. Based on the artmatrix-plugins mockrun.py, with timing and visits added.
     --settings J    settings as JSON, e.g. '{"pace": "calm"}'
     --profile       print host ms per frame (mean, worst) for update() and each kernel, and
                     the pixels each kind of work touched
+    --at T          the sun setting at a time, in UTC: 2026-06-21T20:30 (sets "sun": "local"
+                    and sun.FORCE, as a test would; not a setting)
+    --place LAT,LNG where, with --at (default London, 51.5,-0.1)
 
 PyPy runs the viper kernels as plain Python many times faster than CPython; both work.
 Host times are only relative: the board is a different machine (see README).
@@ -38,6 +41,8 @@ ap.add_argument("--gap", type=int, default=30000)
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--settings", default="{}")
 ap.add_argument("--profile", action="store_true")
+ap.add_argument("--at", default=None)
+ap.add_argument("--place", default="51.5,-0.1")
 args = ap.parse_args()
 
 mock.SETTINGS.update(json.loads(args.settings))
@@ -56,6 +61,13 @@ if os.path.lexists(target):
     os.remove(target) if os.path.islink(target) else shutil.rmtree(target)
 os.symlink(os.path.abspath(src), target)
 plugin = __import__(target)
+if args.at:
+    import calendar
+    sun = __import__(target + "/sun")
+    lat, lng = (float(v) for v in args.place.split(","))
+    when = calendar.timegm(time.strptime(args.at, "%Y-%m-%dT%H:%M"))
+    plugin.cfg["sun"] = "local"
+    sun.FORCE = (when, lat, lng)
 
 times = {}
 
@@ -91,7 +103,7 @@ for visit in range(args.visits):
                 w = timed(name, getattr(plugin.K, name))
                 w.__wrapped_t = True
                 setattr(plugin.K, name, w)
-        ready = plugin.cur is not None and plugin.fade == 0
+        ready = plugin.cur is not None and plugin.fade == 0 and not plugin.dark
         t0 = time.perf_counter()
         plugin.update()
         ms = (time.perf_counter() - t0) * 1000

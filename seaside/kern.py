@@ -101,6 +101,16 @@ P_UWG = const(57)
 P_UWB = const(58)
 P_SKIP = const(59)  # if frames run long: 1 draws the deep water's rows on alternate frames, 2 every row
 P_YDEEP = const(60)  # rows above this are always deep water this frame
+# the real day's light (sun.py), all zero or the day's own in the midday look
+P_STARS = const(61)  # how bright the stars are, of 256
+P_MX = const(62)  # the moon, x2 for half pixels, and its glow: strength x1024, spread, colour
+P_MY = const(63)
+P_MGA = const(64)
+P_MGW = const(65)
+P_MGC = const(66)
+P_GTS = const(67)  # the wet sand's sheen under the sun's path, per channel x16: r | g<<8 | b<<16
+P_GLC = const(68)  # and the colour its glints add
+P_SHELL = const(69)  # bits of shell along the high water mark
 
 # per wave slot (16 ints)
 W_ON = const(0)
@@ -193,6 +203,14 @@ def fill_sky(bg: ptr32, T: ptr32, tex: ptr8):
     gg = (gc >> 8) & 255
     gb = (gc >> 16) & 255
     core = T[P + P_CORE]
+    # at night: stars, and the moon's glow
+    stars = T[P + P_STARS]
+    mx = T[P + P_MX]
+    my = T[P + P_MY]
+    mga = T[P + P_MGA]
+    mgw = T[P + P_MGW]
+    mgc = T[P + P_MGC]
+    h = T[P + P_H]
     y = T[P + P_FROM]
     y1 = T[P + P_TO]
     while y < y1:
@@ -201,6 +219,13 @@ def fill_sky(bg: ptr32, T: ptr32, tex: ptr8):
         cg = T[r + R_CG]
         cb = T[r + R_CB]
         dy = (y << 1) + 1 - sy
+        mdy = (y << 1) + 1 - my
+        # fewer, fainter stars down toward the haze on the horizon
+        sfade = 0
+        if stars > 0:
+            sfade = (stars * (h - y) * 2) // h
+            if sfade > stars:
+                sfade = stars
         x = 0
         while x < 128:
             dx = (x << 1) + 1 - sx
@@ -210,6 +235,19 @@ def fill_sky(bg: ptr32, T: ptr32, tex: ptr8):
             red = (cr + ((gr * g) >> 6) + n) >> 4
             grn = (cg + ((gg * g) >> 6) + n) >> 4
             blu = (cb + ((gb * g) >> 6) + n) >> 4
+            if mga > 0:
+                mdx = (x << 1) + 1 - mx
+                gm = (mga * mgw) // (mgw + mdx * mdx + mdy * mdy)
+                red += ((mgc & 255) * gm) >> 10
+                grn += (((mgc >> 8) & 255) * gm) >> 10
+                blu += (((mgc >> 16) & 255) * gm) >> 10
+            if sfade > 0:
+                s = tex[GRAIN + ((((y * 37) ^ (x * 11)) + 5) & 16383)]
+                if s > 251:
+                    b = ((s - 251) * 50 + (tex[FBM + (((y * 9) & 127) << 7) + ((x * 13) & 127)] >> 2)) * sfade >> 8
+                    red += b
+                    grn += b
+                    blu += b + (b >> 3)
             if d2 < r2 + 6:
                 # the disc, with a soft rim
                 k = 256
@@ -277,6 +315,7 @@ def fill_sand(bg: ptr32, T: ptr32, tex: ptr8):
     ra = T[P + P_SRA]
     pa = T[P + P_SPA]
     wrack = T[P + P_WRACK]
+    shell = T[P + P_SHELL]
     y = T[P + P_FROM]
     y1 = T[P + P_TO]
     while y < y1:
@@ -312,9 +351,9 @@ def fill_sand(bg: ptr32, T: ptr32, tex: ptr8):
                     grn = (grn * 3 + ((wrack >> 8) & 255) * 16) >> 2
                     blu = (blu * 3 + ((wrack >> 16) & 255) * 16) >> 2
                 elif s > 240 and s < 247:
-                    red = 255 << 4
-                    grn = 248 << 4
-                    blu = 236 << 4
+                    red = (shell & 255) << 4
+                    grn = ((shell >> 8) & 255) << 4
+                    blu = ((shell >> 16) & 255) << 4
             red >>= 4
             grn >>= 4
             blu >>= 4
@@ -576,7 +615,18 @@ def water(fb: ptr32, bg: ptr32, st: ptr8, T: ptr32, tex: ptr8):
     uwg = T[P + P_UWG]
     uwb = T[P + P_UWB]
     film = (T[WET + (255 << 2) + 3] >> 1) & 0x7f7f7f
+    gts = T[P + P_GTS]
+    gtr = gts & 255
+    gtg = (gts >> 8) & 255
+    gtb = (gts >> 16) & 255
+    glc = T[P + P_GLC]
+    glr = glc & 255
+    glg = (glc >> 8) & 255
+    glb = (glc >> 16) & 255
     skip = T[P + P_SKIP]
+    if full != 0:
+        # the screen was just filled with the picture, which has no sea: every row now
+        skip = 0
     ydeep = T[P + P_YDEEP]
     nsea = 0
     nwater = 0
@@ -709,13 +759,13 @@ def water(fb: ptr32, bg: ptr32, st: ptr8, T: ptr32, tex: ptr8):
                         g = gpk - ((dx * gsl) >> 8)
                         if g > 0:
                             s = tex[GRAIN + ((p * 5 + frame * 3) & 16383)]
-                            red += (g * 3) >> 4
-                            grn += (g * 3) >> 4
-                            blu += g >> 3
+                            red += (g * gtr) >> 4
+                            grn += (g * gtg) >> 4
+                            blu += (g * gtb) >> 4
                             if s + ((g * glint) >> 8) + (w >> 2) > 430:
-                                red += 70
-                                grn += 66
-                                blu += 50
+                                red += glr
+                                grn += glg
+                                blu += glb
                     if red > 255:
                         red = 255
                     if grn > 255:
@@ -798,3 +848,51 @@ def same(fb: ptr32, bg: ptr32, p: int) -> int:
     if fb[p] == bg[p]:
         return 1
     return 0
+
+
+@micropython.viper
+def blend(bg: ptr32, spr: ptr32, h: int):
+    # pixels over the sky's rows above h: x, y, colour with its cover (0..255) in the top
+    # byte each, ending with x -1000. the moon
+    i = 0
+    while spr[i] != -1000:
+        x = spr[i]
+        y = spr[i + 1]
+        c = spr[i + 2]
+        if x >= 0 and x < 128 and y >= 0 and y < h:
+            a = ((c >> 24) & 255) + 1
+            p = (y << 7) + x
+            under = bg[p]
+            rb = ((((under & 0xff00ff) * (256 - a)) + ((c & 0xff00ff) * a)) >> 8) & 0xff00ff
+            gg = ((((under & 0xff00) * (256 - a)) + ((c & 0xff00) * a)) >> 8) & 0xff00
+            bg[p] = OPAQUE | rb | gg
+        i += 3
+
+
+@micropython.viper
+def copy_dry(fb: ptr32, bg: ptr32, st: ptr8, T: ptr32, yf: int, yt: int):
+    # rows yf..yt-1 of the picture onto the screen wherever water() leaves the screen as it
+    # is: dry sand with no water over it and no foam, and all of the rows below the band
+    y0 = T[P + P_Y0]
+    y1 = T[P + P_Y1]
+    n = (y1 - y0) << 7
+    y = yf
+    if y < y0:
+        y = y0
+    while y < yt:
+        line = y << 7
+        x = 0
+        if y >= y1:
+            while x < 128:
+                fb[line + x] = bg[line + x]
+                x += 1
+        else:
+            y16 = (y << 4) + 8
+            bi = (y - y0) << 7
+            while x < 128:
+                if y16 >= (T[COL + (x << 3) + C_E] >> 16):
+                    i = bi + x
+                    if st[i] == 0 and st[n + i] == 0:
+                        fb[line + x] = bg[line + x]
+                x += 1
+        y += 1
