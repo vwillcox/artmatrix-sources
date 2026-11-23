@@ -1,11 +1,14 @@
-"""Checks the sun maths at the top of seaside/sun.py (CITIES, place(), days(), solar()) on
-this computer: against PyEphem and Astral, and in the board's own number format.
+"""Checks the sun and moon maths at the top of seaside/sun.py (CITIES, place(), days(),
+solar(), moon()) on this computer: against PyEphem and Astral, and in the board's own number
+format.
 
     uv run --no-project --with ephem --with astral --with timezonefinder python tools/test_sun.py
     ... tools/test_sun.py --cap     the reference lines for cap/sun_math.py (what the board
                                     should print for its cases, then the real sun)
 
-Exits 1 if anything is off target: sunrise/sunset 2 minutes, elevation 0.5 degrees.
+Exits 1 if anything is off target: sunrise/sunset 2 minutes, elevation 0.5 degrees;
+moonrise/moonset 5 minutes (but for Tromso's grazing ones, listed), altitude 0.5 degrees, lit
+fraction 0.01, waxing never wrong.
 
 What the board is (pimoroni/micropython f5a71a6f, pinned in artmatrix/ci/micropython.sh):
   - rp2 port, MICROPY_EPOCH_IS_1970 (ports/rp2/mpconfigport.h): time.time() and
@@ -23,7 +26,9 @@ What the board is (pimoroni/micropython f5a71a6f, pinned in artmatrix/ci/micropy
 The sunrise and sunset of solar() are where its elevation (geometric, the sun's centre, no
 refraction) crosses -0.833 degrees: 34' of refraction plus 16' of the sun's radius, the
 almanac's sunrise. PyEphem is asked the same question (centre, no refraction, horizon -0:50);
-Astral uses the same convention.
+Astral uses the same convention. moon() is held to the same rule: its centre's topocentric
+altitude without refraction at -0.833, against PyEphem's moon asked the same way; how far that
+is from the almanac's moonrise (upper limb, 34' refraction) is shown too.
 """
 import ast
 import calendar
@@ -46,6 +51,9 @@ TIMEZONES = os.path.join(FIRMWARE, "modules", "python", "timezones.py")
 RISE = -0.8333  # degrees: the sun's centre at sunrise and sunset, geometric
 RISE_MIN = 2.0  # targets: minutes, degrees
 ELEV_DEG = 0.5
+MOONRISE_MIN = 5.0
+FRAC = 0.01
+GRAZING = 0.04  # degrees a minute: a moonrise slower than this is a grazing one
 
 YEARS = range(2026, 2036)
 DATES = [(y, m, d) for y in YEARS for (m, d) in ((3, 20), (6, 21), (9, 22), (12, 21))]
@@ -89,6 +97,18 @@ EDGES = {
 TROMSO_EDGE_DAYS = [(2026, 11, 25), (2026, 11, 27), (2027, 1, 15), (2027, 1, 17),
                     (2027, 5, 18), (2027, 5, 20), (2027, 7, 22), (2027, 7, 24)]
 UNSET = [0, 1, 86399, 946684800, 1609459200, 2**31 - 1, 2**32 - 1]
+
+# moonrise and moonset: mid-latitudes, the tropics, the date line, and Tromso, where the
+# moon some days never sets or never rises
+MOON_PLACES = {
+    "London": (51.51, -0.13, "mid"), "New York": (40.71, -74.01, "mid"),
+    "Sydney": (-33.87, 151.21, "mid"), "Tokyo": (35.68, 139.69, "mid"),
+    "Quito": (-0.18, -78.47, "tropics"), "Singapore": (1.35, 103.82, "tropics"),
+    "Honolulu": (21.31, -157.86, "tropics"), "Darwin": (-12.46, 130.84, "tropics"),
+    "Apia": (-13.83, -171.76, "tropics"), "Kiritimati": (1.87, -157.43, "tropics"),
+    "Tromso": (69.65, 18.96, "tromso"),
+}
+MOON_DATES = range(calendar.timegm((2026, 1, 1, 0, 0, 0)), calendar.timegm((2036, 1, 1, 0, 0, 0)), 11 * 86400)
 
 
 # ------------------------------------------------------------------ the board's numbers
@@ -334,6 +354,44 @@ def ref_events(day0, lat, lng):
     return out
 
 
+MOON_BODY = ephem.Moon()
+
+
+def ref_moon(t, lat, lng):
+    # the moon's centre from lat, lng: topocentric altitude (degrees) without refraction,
+    # and hour angle (radians)
+    o = observer(lat, lng)
+    o.date = EPHEM_1970 + t / 86400
+    MOON_BODY.compute(o)
+    return math.degrees(MOON_BODY.alt), wrap(float(MOON_BODY.ha))
+
+
+def ref_phase(t):
+    # the moon's lit fraction and elongation (degrees, + east of the sun: waxing), from the
+    # earth's centre
+    MOON_BODY.compute(EPHEM_1970 + t / 86400)
+    return MOON_BODY.moon_phase, math.degrees(MOON_BODY.elong)
+
+
+def ref_moon_events(day0, lat, lng, almanac=False):
+    # PyEphem's moonrise and moonset after day0: the centre at -0.833 without refraction,
+    # or the almanac's, the USNO's way (upper limb at -0:34, the refraction, with PyEphem's
+    # own refraction off); "up"/"down" if there's none
+    o = observer(lat, lng)
+    o.horizon = "-0:34" if almanac else "-0:50"
+    out = []
+    for fn in ("next_rising", "next_setting"):
+        o.date = EPHEM_1970 + day0 / 86400
+        try:
+            e = getattr(o, fn)(MOON_BODY, use_center=not almanac)
+            out.append((float(e) - EPHEM_1970) * 86400)
+        except ephem.AlwaysUpError:
+            out.append("up")
+        except ephem.NeverUpError:
+            out.append("down")
+    return out
+
+
 def astral_event(kind, lat, lng, near):
     # Astral's sunrise or sunset nearest the time near (unix seconds), or None
     import astral
@@ -353,10 +411,13 @@ def astral_event(kind, lat, lng, near):
 
 
 # --------------------------------------------------------------------- the solar() events
-def crossing(sun, lat, lng, near, level=RISE, reach=600):
-    # the second, near near, at which solar()'s elevation crosses level, or None
+def crossing(sun, lat, lng, near, level=RISE, reach=600, fn="solar"):
+    # the second, near near, at which solar()'s elevation (or moon()'s altitude) crosses
+    # level, or None
+    body = getattr(sun, fn)
+
     def f(t):
-        return sun.solar(t, lat, lng)[0] - level
+        return body(t, lat, lng)[0] - level
     near = int(round(near))
     for span in (reach, 3600):
         lo, hi = near - span, near + span
@@ -388,8 +449,9 @@ def crossing(sun, lat, lng, near, level=RISE, reach=600):
     return hi
 
 
-def day_profile(sun, day0, lat, lng, step=600):
-    return [sun.solar(day0 + s, lat, lng)[0] for s in range(0, 86400 + 1, step)]
+def day_profile(sun, day0, lat, lng, step=600, fn="solar"):
+    body = getattr(sun, fn)
+    return [body(day0 + s, lat, lng)[0] for s in range(0, 86400 + 1, step)]
 
 
 # ------------------------------------------------------------------------------- checks
@@ -599,23 +661,97 @@ def tromso_edges(board):
 def check_unset(board, pc):
     out = []
     for t in UNSET:
-        for lat, lng in ((51.5, -0.1), (-33.9, 151.2), (69.65, 18.96), (0.0, 180.0)):
+        for lat, lng in ((51.5, -0.1), (-33.9, 151.2), (69.65, 18.96), (0.0, 180.0), (90.0, 0.0),
+                         (-90.0, 0.0)):
             for sun in (board, pc):
                 try:
                     e, ha, age = sun.solar(t, lat, lng)
+                    a, mha, frac, waxing = sun.moon(t, lat, lng)
                 except Exception as exc:  # noqa: BLE001
                     out.append("t=%d at %r: %s: %s" % (t, (lat, lng), type(exc).__name__, exc))
                     continue
                 if not all(math.isfinite(v) for v in (e, ha, age)) or not (
                         -90 <= e <= 90 and -math.pi <= ha <= math.pi and 0 <= age <= 1):
-                    out.append("t=%d at %r: %r" % (t, (lat, lng), (e, ha, age)))
+                    out.append("t=%d at %r: solar() %r" % (t, (lat, lng), (e, ha, age)))
+                if not all(math.isfinite(v) for v in (a, mha, frac)) or not (
+                        -90 <= a <= 90 and -math.pi <= mha <= math.pi and 0 <= frac <= 1
+                        and waxing in (True, False)):
+                    out.append("t=%d at %r: moon() %r" % (t, (lat, lng), (a, mha, frac, waxing)))
     for t in (-1, 2**32, 1.8e9):
-        try:
-            board.solar(t, 51.5, 0.0)
-            out.append("t=%r: no error, but the board's gmtime would refuse it" % (t,))
-        except (TypeError, OverflowError):
-            pass  # as on the board: time.time() never gives these
+        for fn in (board.solar, board.moon):
+            try:
+                fn(t, 51.5, 0.0)
+                out.append("t=%r: no error, but the board's gmtime would refuse it" % (t,))
+            except (TypeError, OverflowError):
+                pass  # as on the board: time.time() never gives these
     return out
+
+
+def moon_sweep(board, pc):
+    # moonrise and moonset every 11 days 2026-2035 at MOON_PLACES, and the altitude and hour
+    # angle eight times each of those days, against PyEphem; the lit fraction and waxing
+    # every 12 hours of the ten years
+    w = {k: Worst() for k in ("mid", "tropics", "tromso", "grazing", "almanac", "almanac_tromso", "alt", "ha",
+                              "board_vs_pc_alt", "board_vs_pc_ha", "frac")}
+    st = {"events": 0, "grazing": 0, "polar": 0, "polar_bad": [], "polar_close": 0,
+          "misses": [], "waxing": 0, "waxing_wrong": []}
+    for name, (lat, lng, kind) in MOON_PLACES.items():
+        for d0 in MOON_DATES:
+            day0 = d0 - int(round(lng * 240))
+            here = "%s %s" % (name, fmt(d0)[:10])
+            for h in range(0, 24, 3):
+                t = day0 + h * 3600
+                a, ha, _, _ = board.moon(t, lat, lng)
+                a2, ha2, _, _ = pc.moon(t, lat, lng)
+                ra, rha = ref_moon(t, lat, lng)
+                w["alt"].add(a - ra, "%s +%02dh" % (here, h))
+                w["ha"].add(math.degrees(wrap(ha - rha)), "%s +%02dh" % (here, h))
+                w["board_vs_pc_alt"].add(a - a2, "%s +%02dh" % (here, h))
+                w["board_vs_pc_ha"].add(math.degrees(wrap(ha - ha2)), "%s +%02dh" % (here, h))
+            ev = ref_moon_events(day0, lat, lng)
+            alm = ref_moon_events(day0, lat, lng, almanac=True)
+            for which, ref, ref_alm in (("rise", ev[0], alm[0]), ("set", ev[1], alm[1])):
+                if isinstance(ref, str):
+                    # no rise or set that day by PyEphem: moon() must be up and down when
+                    # PyEphem's moon is, through the day, but where the real one is within
+                    # 0.2 degrees of -0.833
+                    st["polar"] += 1
+                    wrong = 0.0
+                    for k in range(0, 86401, 600):
+                        a = board.moon(day0 + k, lat, lng)[0]
+                        ra = ref_moon(day0 + k, lat, lng)[0]
+                        if (a < RISE) != (ra < RISE):
+                            wrong = max(wrong, abs(ra - RISE))
+                    if wrong > 0.2:
+                        st["polar_bad"].append("%s: no %s by PyEphem, and moon() is %.2f deg out" % (
+                            here, which, wrong))
+                    elif wrong > 0:
+                        st["polar_close"] += 1
+                    continue
+                got = crossing(board, lat, lng, ref, fn="moon")
+                if got is None:
+                    st["misses"].append("%s: moon() has no moon%s near %s" % (here, which, fmt(ref)))
+                    continue
+                err = (got - ref) / 60
+                rate = abs(board.moon(got + 300, lat, lng)[0] - board.moon(got - 300, lat, lng)[0]) / 10
+                where = "%s %s %s" % (here, which, fmt(ref)[11:16])
+                if rate < GRAZING:
+                    st["grazing"] += 1
+                    w["grazing"].add(err, where + ", %.3f deg/min" % rate)
+                else:
+                    st["events"] += 1
+                    w[kind].add(err, where)
+                if not isinstance(ref_alm, str) and abs(ref_alm - ref) < 3600 and rate >= GRAZING:
+                    w["almanac_tromso" if kind == "tromso" else "almanac"].add((got - ref_alm) / 60, where)
+    for t in range(utc(2026, 1, 1), utc(2036, 1, 1), 43200):
+        _, _, frac, waxing = board.moon(t, 0.0, 0.0)
+        rf, rel = ref_phase(t)
+        w["frac"].add(frac - rf, fmt(t))
+        if 0.5 < abs(rel) < 179.5:  # not right at new or full moon
+            st["waxing"] += 1
+            if waxing != (rel > 0):
+                st["waxing_wrong"].append(fmt(t))
+    return w, st
 
 
 def check_place(board, tz, cfg):
@@ -668,16 +804,27 @@ def cap_line(name, t, e, ha, age):
     return "%-12s %10d %9.3f %8.4f %7.4f" % (name, t, e, ha, age)
 
 
+def cap_moon_line(name, t, alt, ha, frac, waxing):
+    return "%-12s %10d %9.3f %8.4f %7.4f %d" % (name, t, alt, ha, frac, waxing)
+
+
 def print_cap(board):
-    # the board's expected lines and the real sun's, printed and written into
+    # the board's expected lines and the real sun's and moon's, printed and written into
     # cap/sun_math.py's comments between its REFERENCE markers
-    ours, real = [], []
-    for name, tup, lat, lng in cap_cases():
-        t = board_mktime(tup)
-        e, ha, age = board.solar(t, lat, lng)
-        ours.append(cap_line(name, t, e, ha, age))
+    cases = [(name, board_mktime(tup), lat, lng) for name, tup, lat, lng in cap_cases()]
+    ours = ["sun: name, seconds, elevation, hour angle, mean moon age"]
+    real = ["sun: name, seconds, elevation, hour angle, true moon age"]
+    for name, t, lat, lng in cases:
+        ours.append(cap_line(name, t, *board.solar(t, lat, lng)))
         re, rha = ref_sun(t, lat, lng)
         real.append(cap_line(name, t, re, rha, ref_age(t)[0]))
+    ours.append("moon: name, seconds, altitude, hour angle, lit fraction, waxing")
+    real.append("moon: name, seconds, altitude, hour angle, lit fraction, waxing")
+    for name, t, lat, lng in cases:
+        ours.append(cap_moon_line(name, t, *board.moon(t, lat, lng)))
+        ra, rha = ref_moon(t, lat, lng)
+        frac, elong = ref_phase(t)
+        real.append(cap_moon_line(name, t, ra, rha, frac, elong > 0))
     ours.append("epoch 1970-01-01")
     ours.append("0.1 is held as %08x" % _U.unpack(_F.pack(B(0.1)))[0])
     with open(CAP) as fh:
@@ -690,7 +837,7 @@ def print_cap(board):
         fh.write(text)
     print("board, expected:")
     print("\n".join(ours))
-    print("the real sun:")
+    print("the real sun and moon:")
     print("\n".join(real))
     print("(written into %s)" % CAP)
 
@@ -761,6 +908,36 @@ def main():
             print("  OFF TARGET: %s" % k)
             failed = True
     failed |= bool(misses) or bool(bad_polar)
+
+    print("\nmoon() in the board's numbers, %d places, every 11 days 2026-2035" % len(MOON_PLACES))
+    mw, st = moon_sweep(board, pc)
+    print("  moonrise/set vs PyEphem, minutes: mid-latitudes %s" % mw["mid"])
+    print("                                    tropics       %s" % mw["tropics"])
+    print("                                    Tromso        %s" % mw["tromso"])
+    print("  (%d rises and sets; %d more grazing ones, the altitude changing under %.2f deg/min, "
+          "where a hundredth of a degree is minutes: worst %s)" % (st["events"], st["grazing"], GRAZING,
+                                                                   mw["grazing"]))
+    print("  altitude vs PyEphem, degrees       %s" % mw["alt"])
+    print("  hour angle vs PyEphem, degrees     %s" % mw["ha"])
+    print("  board vs double precision, altitude degrees   %s" % mw["board_vs_pc_alt"])
+    print("  board vs double precision, hour angle degrees %s" % mw["board_vs_pc_ha"])
+    print("  lit fraction vs PyEphem, every 12 h          %s" % mw["frac"])
+    print("  waxing: %d checked, %d wrong %s" % (
+        st["waxing"], len(st["waxing_wrong"]), st["waxing_wrong"][:5]))
+    print("  no rise or no set all day: %d place-days; moon() agrees all through %d, %d more but for "
+          "moments the moon is within 0.2 deg of the horizon" % (
+              st["polar"], st["polar"] - len(st["polar_bad"]) - st["polar_close"], st["polar_close"]))
+    print("  (the centre at -0.833 vs the almanac's moonrise/set, upper limb and refraction, minutes: %s;"
+          % mw["almanac"])
+    print("   at Tromso %s)" % mw["almanac_tromso"])
+    for p in st["misses"] + st["polar_bad"]:
+        print("  PROBLEM " + p)
+    for k, lim in (("mid", MOONRISE_MIN), ("tropics", MOONRISE_MIN), ("tromso", MOONRISE_MIN),
+                   ("alt", ELEV_DEG), ("frac", FRAC)):
+        if abs(mw[k].v) > lim:
+            print("  OFF TARGET: moon %s" % k)
+            failed = True
+    failed |= bool(st["misses"]) or bool(st["polar_bad"]) or bool(st["waxing_wrong"])
 
     print("\nTromso either side of polar night and midnight sun (sun only just at the horizon)")
     for day, ev, got, dmax, dmin in tromso_edges(board):

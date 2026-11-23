@@ -34,9 +34,13 @@ the horizon, a sail creeping along it, or a gull gliding over.
 
 Left at midday, every scene is the bright sun of the pictures above. Following the day,
 the light is the real sun's where the board is: full day, a golden hour as the sun sinks,
-sunset with the sky going orange and rose, twilight, then a dark night with the moon and
-stars over the water, and dawn in paler pinks and gold. The sun comes up on one side of
-the sea and goes down on the other. The light is looked at every half a minute and
+sunset with the sky going orange and rose, twilight, then a dark night with the stars
+over the water, and dawn in paler pinks and gold. The sun comes up on one side of the sea
+and goes down on the other. The moon is the real one too: it rises out of the sea and sets
+into it when it really does, in its real phase, and lays a path of light on the water.
+With the moon up the night is lighter, the more so the fuller and higher it is; with it
+set, or new, the night is darker and the stars brighter. By day it shows faintly when
+it's up and not too thin. The light is looked at every half a minute and
 changes a little at a time, and a scene coming on screen starts in the light of the
 moment.
 
@@ -86,9 +90,9 @@ On the board, from this computer over `mpremote mount` (nothing is written to th
 and it is always reset afterwards): `TIME=75 cap/run.sh` runs it for 40 s, printing frame
 times with each kernel's share, saving two screenshots to `cap/out` (turn them into PNGs
 with `tools/raw2png.py`) and going off screen for 3 s half way to time a new scene.
-`TIME=100 cap/run.sh sun.py` follows the day through midsummer in London (noon, an hour
+`TIME=110 cap/run.sh sun.py` follows the day through midsummer in London (noon, an hour
 before sunset, sunset, 40 minutes after, midnight, half an hour before sunrise and
-sunrise), forced through `sun.FORCE`: a line of frame times for each, and a screenshot each
+sunrise), then a November moonset, forced through `sun.FORCE`: a line of frame times for each, and a screenshot each
 that `uv run --with pillow python tools/sun_sheet.py` puts side by side in
 `cap/out/sun_sheet.png`.
 

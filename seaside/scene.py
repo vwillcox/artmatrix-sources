@@ -26,6 +26,10 @@ MOON_R = 3.6
 MOON_LIGHT = (232, 234, 220)
 MOON_DARK = (36, 42, 66)
 MOON_GLOW = (120, 138, 186)
+DAY_MOON = 0.35  # how much the moon shows by day, when it's up and not too thin; more
+DUSK_MOON = 0.85  # with the sun low
+DAY_MOON_C = (238, 242, 250)
+LOW_MOON_C = (255, 200, 140)  # low over the sea, it's yellow to orange
 # the moon's path on the water: its glitter, and the glow it lends the water
 MOON_GLIT = ((150, 166, 202), (204, 214, 238), (240, 244, 252))
 MOON_PATH = (92, 110, 152)
@@ -162,12 +166,21 @@ class Scene:
         if sy2 > (H + 70) * 2:
             sy2 = (H + 70) * 2
         mx2 = my2 = 0
-        if v[SUN.MOON] > 0:
-            mx2 = int((64 + 50 * L.mxf) * 2)
-            my2 = int((H - self.up(L.me)) * 2)
-            if my2 > (H + 8) * 2:
-                mx2 = my2 = 0
+        if self.moon_vis(L) > 0.02:
+            my = H - self.up(L.me)
+            if my < H + MOON_R + 0.5:  # not yet set
+                mx2 = int((64 + 50 * L.mxf) * 2)
+                my2 = int(my * 2)
         return sx2, sy2, r, mx2, my2
+
+    def moon_vis(self, L):
+        # how much the moon shows: all of it at night, faintly by day, more as the sun gets
+        # low; a thin one less, and a new one not at all
+        m = min(1.0, L.v[SUN.MOON])
+        d = (10 - L.e) / 12
+        d = DAY_MOON + (DUSK_MOON - DAY_MOON) * (0.0 if d < 0 else 1.0 if d > 1 else d)
+        f = L.frac
+        return (m + (1 - m) * d * min(1.0, 3 * f)) * min(1.0, 15 * f)
 
     def key(self, L):
         # what this scene's colours depend on, in whole numbers: 0 for the midday look
@@ -179,8 +192,9 @@ class Scene:
         e = -14 if e < -14 else 14 if e > 14 else e
         if L.e < -10:
             sx2 = sy2 = 0  # set too far to matter
-        return (int(e * 8), int(L.wd * 40) if twilight else 0, int(L.lit_moon * 20) if mx2 else 0,
-                sx2, sy2, mx2, my2)
+        return (int(e * 8), int(L.wd * 40) if twilight else 0,
+                int(L.glow * 20) if L.v[SUN.STARS] > 0 else 0, sx2, sy2, mx2, my2,
+                int(L.frac * 40) if mx2 else 0)
 
     def hor_e(self, L):
         # the horizon's colour in this light
@@ -242,12 +256,12 @@ class Scene:
         T[P + K.P_HAZE] = rgb(self.hor_e(L))
         T[P + K.P_FROM] = 0
         T[P + K.P_TO] = H // 2
-        # the full moon's light washes out the fainter stars
-        T[P + K.P_STARS] = int(230 * v[SUN.STARS] * (1 - 0.35 * L.lit_moon))
+        # (brighter with no moon: see sun.darker)
+        T[P + K.P_STARS] = min(255, int(175 * v[SUN.STARS]))
         if my2:
             T[P + K.P_MX] = mx2
             T[P + K.P_MY] = my2
-            T[P + K.P_MGA] = int(150 * v[SUN.MOON] * (0.3 + 0.7 * L.lit_moon))
+            T[P + K.P_MGA] = int(150 * min(1.0, v[SUN.MOON]) * (0.2 + 0.8 * L.frac))
             T[P + K.P_MGW] = 15 * 15 * 4
             T[P + K.P_MGC] = rgb(MOON_GLOW)
         else:
@@ -265,12 +279,17 @@ class Scene:
         mx = mx2 / 2
         my = my2 / 2
         R = MOON_R
-        age = L.age
-        side = 1 if age < 0.5 else -1  # lit on the right while it waxes, seen from the north
+        side = 1 if L.waxing else -1  # lit on the right while it waxes, seen from the north
         if L.south:
             side = -side
-        c = math.cos(2 * math.pi * age)
-        vis = min(1.0, L.v[SUN.MOON])
+        c = 1 - 2 * L.frac  # where the light ends across it
+        night = min(1.0, L.v[SUN.MOON])
+        vis = self.moon_vis(L)
+        dark = 0.4 * night  # the unlit part shows faintly against the night sky only
+        light = mix(DAY_MOON_C, MOON_LIGHT, night)
+        low = 1 - (L.me + 0.83) / 7
+        if low > 0:
+            light = mix(light, LOW_MOON_C, min(1.0, low) * (0.4 + 0.6 * night))
         n = 0
         for y in range(int(my - R - 1), int(my + R + 2)):
             if y < 0 or y >= H:
@@ -290,8 +309,8 @@ class Scene:
                 t = side * dx - c * w + 0.5
                 t = 0.0 if t < 0 else 1.0 if t > 1 else t
                 shade = 0.8 + 0.2 * TEX[K.FBM + ((y * 3 + 17) & 127) * 128 + ((x * 3 + 40) & 127)] / 255
-                col = mix(MOON_DARK, mul(MOON_LIGHT, (shade, shade, shade)), t)
-                a = int(255 * cover * vis * (0.4 + 0.6 * t))
+                col = mix(MOON_DARK, mul(light, (shade, shade, shade)), t)
+                a = int(255 * cover * vis * (dark + (1 - dark) * t))
                 word = rgb(col) | (a << 24)
                 px[n] = x
                 px[n + 1] = y
@@ -315,10 +334,12 @@ class Scene:
             px = sx2 // 2
             ys = sy2 / 2
             pk = v[SUN.PK]
-        elif my2:
+        elif my2 and v[SUN.MOON] > 0 and L.frac > 0.01:
+            # moonlight on the water: brighter the fuller it is, fading as it sets
             px = mx2 // 2
             ys = my2 / 2
-            pk = min(1.0, v[SUN.MOON]) * (0.45 + 0.55 * L.lit_moon)
+            h = (L.me + 1.5) / 3
+            pk = min(1.0, v[SUN.MOON]) * L.frac ** 0.7 * (0.0 if h < 0 else 1.0 if h > 1 else h)
             self.path_moon = True
         else:
             return (0,)

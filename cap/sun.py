@@ -1,10 +1,10 @@
 # Runs Seaside on the board following the day, through seven moments of midsummer in
 # London: noon, an hour before sunset, sunset, 40 minutes after, midnight, half an hour
-# before sunrise and sunrise. Each moment is forced through sun.FORCE, given time to relight
+# before sunrise and sunrise; then a November night as the moon sets into the sea. Each moment is forced through sun.FORCE, given time to relight
 # (2-4 s), then timed for 4 s of update(): one line each, with how long the relight took and
 # the frame times (the relight's slow frames left out), and a screenshot
 # to cap/out/sun_<name>.raw. The "local" setting is switched on in memory only: nothing is
-# written to the board. Start it with: TIME=100 cap/run.sh sun.py (about 60-75 s).
+# written to the board. Start it with: TIME=110 cap/run.sh sun.py (about 70-85 s).
 # Then the contact sheet: uv run --with pillow python tools/sun_sheet.py
 import gc
 import sys
@@ -23,10 +23,13 @@ MOMENTS = (
     ("midnight", (2026, 6, 21, 23, 0, 0)),  # 00:00 BST
     ("dawn", (2026, 6, 22, 3, 13, 23)),  # half an hour before sunrise
     ("sunrise", (2026, 6, 22, 3, 43, 23)),
+    # a third-lit waxing moon sets at 21:02:20 on 15 November 2026 (its centre 0.83 degrees
+    # under the horizon, by sun.moon()): half of it in the sea, low in the west (right)
+    ("moonset", (2026, 11, 15, 21, 2, 20)),
 )
 SETTLE = (2000, 4000)  # ms after each change, at least and at most, before the timing
 RUN = 4000  # ms of frames timed for each moment
-STOP = 85000  # ms: skip what's left rather than run on past cap/run.sh's timeout
+STOP = 95000  # ms: skip what's left rather than run on past cap/run.sh's timeout
 
 
 def utc(when):
@@ -71,8 +74,8 @@ def moment(name, when):
     with open("/remote/cap/out/sun_%s.raw" % name, "wb") as fh:
         fh.write(memoryview(screen))
     K = plugin.K
-    print("%-8s %02d:%02d UTC  sun %+5.1f deg  relit %s  %4.1f fps, mean %.1f ms, worst %.1f ms, skip=%d%s" % (
-        name, when[3], when[4], sun.solar(t, LAT, LNG)[0],
+    print("%-8s %02d:%02d UTC  sun %+5.1f, moon %+5.1f deg  relit %s  %4.1f fps, mean %.1f ms, worst %.1f ms, skip=%d%s" % (
+        name, when[3], when[4], sun.solar(t, LAT, LNG)[0], sun.moon(t, LAT, LNG)[0],
         "%.1f s" % (lit / 1000) if lit >= 0 else "> %d s" % (SETTLE[1] // 1000), frames * 1000 / RUN,
         total / 1000 / max(frames, 1), worst / 1000, plugin.cur.T[K.P + K.P_SKIP],
         "" if ok else "  (still relighting at the screenshot)"))

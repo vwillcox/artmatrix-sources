@@ -133,6 +133,73 @@ def solar(t, lat, lng):
     return elev, ha, age
 
 
+def moon(t, lat, lng):
+    # the moon seen from lat, lng at t (whole utc seconds, as solar()): (alt, ha, frac, waxing)
+    #   alt     degrees: its centre's altitude from where the board is (parallax in, about a
+    #           degree), without refraction, like solar()'s elevation. By the almanac it
+    #           rises and sets (upper limb, 34' of refraction) at about -0.83, as the sun
+    #           does: -0.57 less its radius, 0.25..0.28
+    #   ha      radians, -pi..pi: its hour angle, 0 as it crosses the meridian, as solar()'s
+    #   frac    how much of it is lit, 0..1, from the real angle between it and the sun
+    #   waxing  True from new moon to full
+    # The Astronomical Almanac's low-precision moon with Meeus's next largest terms. The
+    # days are whole numbers and each mean motion's whole degrees a day are taken out as
+    # integers, so the angles stay small and the board's floats are fine
+    g = time.gmtime(t)
+    dd = days(g[0], g[1], g[2])
+    f = (g[3] * 3600 + g[4] * 60 + g[5]) / 86400 - 0.5
+    rad = math.pi / 180
+    sin = math.sin
+    cos = math.cos
+    fmod = math.fmod
+    # mean longitude, elongation from the sun, the sun's anomaly, the moon's anomaly and
+    # its argument of latitude (radians)
+    lm = fmod(218.3164 + 13 * dd % 360 + 0.1763965 * dd + 13.1763965 * f, 360.0) * rad
+    el = fmod(297.8502 + 12 * dd % 360 + 0.1907491 * dd + 12.1907491 * f, 360.0) * rad
+    ms = fmod(357.5291 + dd % 360 - 0.0143997 * dd + 0.9856003 * f, 360.0) * rad
+    mm = fmod(134.9634 + 13 * dd % 360 + 0.0649930 * dd + 13.0649930 * f, 360.0) * rad
+    nf = fmod(93.2721 + 13 * dd % 360 + 0.2293502 * dd + 13.2293502 * f, 360.0) * rad
+    e2 = 2 * el
+    # its longitude past the mean, its latitude and its parallax (radians)
+    dl = (6.2888 * sin(mm) + 1.2740 * sin(e2 - mm) + 0.6583 * sin(e2) + 0.2136 * sin(2 * mm)
+          - 0.1851 * sin(ms) - 0.1143 * sin(2 * nf) + 0.0588 * sin(e2 - 2 * mm)
+          + 0.0571 * sin(e2 - ms - mm) + 0.0533 * sin(e2 + mm) + 0.0458 * sin(e2 - ms)
+          - 0.0409 * sin(ms - mm) - 0.0347 * sin(el) - 0.0304 * sin(ms + mm)) * rad
+    bt = (5.1281 * sin(nf) + 0.2806 * sin(mm + nf) + 0.2777 * sin(mm - nf)
+          + 0.1732 * sin(e2 - nf) + 0.0554 * sin(e2 - mm + nf) + 0.0463 * sin(e2 - mm - nf)
+          + 0.0326 * sin(e2 + nf)) * rad
+    par = (0.9508 + 0.0518 * cos(mm) + 0.0095 * cos(e2 - mm) + 0.0078 * cos(e2)
+           + 0.0028 * cos(2 * mm)) * rad
+    # the phase, from its longitude less the sun's (the sun's as solar() has it)
+    ph = el + dl - (1.915 * sin(ms) + 0.020 * sin(2 * ms)) * rad
+    cb = cos(bt)
+    frac = 0.5 - 0.5 * cb * cos(ph)
+    waxing = sin(ph) > 0
+    # declination and right ascension, then the hour angle, as solar() has them
+    lon = lm + dl
+    eps = (23.439 - 0.0000004 * dd) * rad
+    sb = sin(bt)
+    se = sin(eps)
+    ce = cos(eps)
+    sn = sin(lon)
+    sd = sb * ce + cb * se * sn
+    ra = math.atan2(sn * ce * cb - sb * se, cos(lon) * cb)
+    gmst = fmod(280.46061837 + 0.98564736629 * dd + 360.98564736629 * f, 360.0)
+    h = (gmst + lng) * rad - ra
+    # from the earth's centre to the board: the moon is 1 / sin(par) earth radii away;
+    # x toward the meridian, y west, z north
+    r = 1 / sin(par)
+    cd = math.sqrt(max(0.0, 1 - sd * sd)) * r
+    la = lat * rad
+    cl = cos(la)
+    sl = sin(la)
+    x = cd * cos(h) - cl
+    y = cd * sin(h)
+    z = sd * r - sl
+    s = (x * cl + z * sl) / math.sqrt(x * x + y * y + z * z)
+    return math.asin(max(-1.0, min(1.0, s))) / rad, math.atan2(y, x), frac, waxing
+
+
 # ------------------------------------------------------------------------- the light
 # How the scene is lit, by the sun's elevation, as keys to blend between (smoothly, and the
 # morning's with the evening's by the time of day, so nothing ever jumps). Each key: the
@@ -147,7 +214,7 @@ def solar(t, lat, lng):
 #         width and the core's length
 #   glit0-2, glow  the path's glitter and glow; gts glc the wet sand's sheen and glints
 #   cg, cgw  the clouds' glow; stars, moon how much they show
-# The moon, when it shows, is drawn opposite the sun, in its real phase.
+# The night keys are moonlit; light() darkens them when the moon is low, thin or set.
 E, SKYW, ZEN, BAND, HOR, LIT, AMB, SEA, REFL, REFLW, FOAM, SUNR, CORE, GC, A1, A2, W1, PK, \
     PB, PC, PW, PH, GLIT0, GLIT1, GLIT2, GLOW, GTS, GLC, CG, CGW, STARS, MOON = range(32)
 
@@ -271,22 +338,34 @@ def at(keys, e):
     return keys[-1]
 
 
+def darker(v, d):
+    # the night's light with less moonlight: the keys' night is moonlit, and d (0..1) of
+    # that light is gone. the stars come out brighter
+    return key(v, lit=mixv(v[LIT], (0, 0, 0), 0.4 * d), amb=mixv(v[AMB], (0, 0, 0), 0.3 * d),
+               sea=mixv(v[SEA], (0, 0, 0), 0.4 * d), refl=mixv(v[REFL], (0, 0, 0), 0.45 * d),
+               foam=mixv(v[FOAM], (0, 0, 0), 0.45 * d), cg=mixv(v[CG], (0, 0, 0), 0.35 * d),
+               stars=v[STARS] * (1 + 0.4 * d))
+
+
 class Light:
     # real: from the clock (else the midday look, the sun where the scene put it).
-    # e, sxf: the sun's elevation and how far across (-1 east .. 1 west as seen); the
-    # moon's likewise, and its age and which side is lit. day: exactly the midday look
-    def __init__(self, v, real=False, e=90.0, sxf=0.0, me=-90.0, mxf=0.0, age=0.5, south=False, wd=0.5):
+    # e, sxf: the sun's elevation and how far across (-1 east .. 1 west as seen); me, mxf
+    # the moon's, frac how much of it is lit, waxing which way, glow how much light it
+    # gives (its phase and height). day: exactly the midday look
+    def __init__(self, v, real=False, e=90.0, sxf=0.0, me=-90.0, mxf=0.0, frac=0.0, waxing=True,
+                 south=False, wd=0.5, glow=0.0):
         self.v = v
         self.real = real
         self.e = e
         self.sxf = sxf
         self.me = me
         self.mxf = mxf
-        self.age = age
+        self.frac = frac
+        self.waxing = waxing
         self.south = south
         self.wd = wd
+        self.glow = glow
         self.day = v is DAY_KEY
-        self.lit_moon = 0.5 - 0.5 * math.cos(2 * math.pi * age)  # how much of it is lit
 
 
 DAY = Light(DAY_KEY)
@@ -296,7 +375,8 @@ def light(t, lat, lng):
     # the light at t (utc seconds) at lat, lng, or None if the clock isn't set yet
     if time.gmtime(t)[0] < 2024:
         return None
-    e, ha, age = solar(t, lat, lng)
+    e, ha, _ = solar(t, lat, lng)
+    me, mha, frac, waxing = moon(t, lat, lng)
     south = lat < 0
     hemi = -1.0 if south else 1.0
     s = math.sin(ha)
@@ -307,6 +387,13 @@ def light(t, lat, lng):
         a = at(DAWN, e)
         b = at(DUSK, e)
         v = mixv(a, b, wd)
-    # facing the sea toward the equator: the sun comes up on the left (north) or the right
-    # (south) and goes down on the other side; the moon is shown opposite the sun
-    return Light(v, True, e, s * hemi * 0.92, -e, -s * hemi * 0.8, age, south, wd)
+    # moonlight: a full moon well up gives the keys' night, a low or thin one less, none
+    # (set, or new) a darker night with brighter stars
+    h = (me + 1.5) / 10
+    glow = frac * (0.0 if h < 0 else 1.0 if h > 1 else h)
+    if v[STARS] > 0:
+        v = darker(v, v[STARS] * (1 - glow))
+    # facing the sea toward the equator: the sun and the moon come up on the left (north)
+    # or the right (south) and go down on the other side
+    return Light(v, True, e, s * hemi * 0.92, me, math.sin(mha) * hemi * 0.92, frac, waxing,
+                 south, wd, glow)

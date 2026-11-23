@@ -8,7 +8,7 @@ import sys
 
 from PIL import Image, ImageDraw
 
-NAMES = ("noon", "golden", "sunset", "twilight", "midnight", "dawn", "sunrise")
+NAMES = ("noon", "golden", "sunset", "twilight", "midnight", "dawn", "sunrise", "moonset")
 scale = int(sys.argv[1]) if len(sys.argv) > 1 else 2
 cols, gap, label = 4, 4, 14
 cell = 128 * scale
