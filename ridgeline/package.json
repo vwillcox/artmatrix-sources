@@ -1,0 +1,43 @@
+{
+  "name": "Ridgeline",
+  "version": "0.1.0",
+  "hash": "975269108742",
+  "description": "A wireframe tank battle that plays itself",
+  "author": "Vincent Willcox",
+  "category": "3D",
+  "requires_internet": false,
+  "urls": [
+    [
+      "plugins/ridgeline/__init__.py",
+      "__init__.py"
+    ],
+    [
+      "plugins/ridgeline/art.py",
+      "art.py"
+    ],
+    [
+      "plugins/ridgeline/config.html",
+      "config.html"
+    ],
+    [
+      "plugins/ridgeline/game.py",
+      "game.py"
+    ],
+    [
+      "plugins/ridgeline/pilot.py",
+      "pilot.py"
+    ],
+    [
+      "plugins/ridgeline/shapes.py",
+      "shapes.py"
+    ],
+    [
+      "plugins/ridgeline/thumbnail.png",
+      "thumbnail.png"
+    ],
+    [
+      "plugins/ridgeline/vec.py",
+      "vec.py"
+    ]
+  ]
+}
