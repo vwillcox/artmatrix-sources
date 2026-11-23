@@ -1,0 +1,74 @@
+# Seaside
+
+A plugin for the Pimoroni Art Matrix: a calm, sunny stretch of shore, close up at the
+water's edge. Nothing to read and nothing to do, just the place.
+
+<img src="seaside/thumbnail.png" width="256" alt="Seaside on the matrix">
+
+Small waves roll in over a textured sea, break into a line of white foam and run up the
+golden sand with a lacy, uneven edge, the sand showing through the thin water. Then they
+slide back, leaving the sand dark and glossy, catching the sky and the sun's glints, and
+it slowly dries back to gold in patches. Some waves stop short, some run far up, now and
+then a bigger one. Above it all the sun glares down out of the sky, with a glittering path
+on the water beneath it.
+
+Every scene is different: where the sun is and how much it glares, a deep clear blue sky
+or a soft hazy one, with or without small clouds or high wisps drifting by, a turquoise,
+azure or blue-green sea, pale to deep gold sand, the angle and curve of the shore, and how
+big the waves are and how often they come. Sometimes there is a headland or an islet on
+the horizon, a sail creeping along it, or a gull gliding over.
+
+![Twelve scenes](previews/scenes.png)
+
+![A wave coming in, a frame every 0.13 s](previews/waves.png)
+
+## Settings
+
+| Setting | Choices |
+| --- | --- |
+| New scene | each time it comes on screen (the default), or every 5, 15 or 60 minutes, fading out and back in |
+| Waves | normal (a wave about every 7 s) or calm (about every 10 s, running up more slowly) |
+
+## How it is drawn
+
+Each frame only what moves is drawn: the open sea (two drifting ripple layers, a slow
+swell and the sun's glitter), the band of shore where the waves run (water, foam, wet and
+drying sand), a sail's hull and a gull. The sky, clouds, distant land and dry sand are
+built once per scene into a picture of their own, a step a frame, and the next scene is
+built in the background while this one shows, so a new scene appears at once. All the
+per-pixel work is in viper (`seaside/kern.py`); `seaside/scene.py` picks the scene and
+runs the waves; `seaside/tex.bin` holds four 128x128 texture tiles (ripples, foam lace,
+soft noise and grain) made by `tools/make_textures.py`.
+
+If frames run long on the board, the plugin draws the deep water's rows on alternate
+frames, and if that isn't enough, every row of water.
+
+## Installing
+
+`tools/build.sh` compiles `kern.py` and `scene.py` to `.mpy` in `build/seaside` (it needs
+`uvx`, which fetches `mpy-cross` 1.29), and copies `__init__.py`, the textures, the
+settings page, `package.json` and the thumbnail beside them. Copy that folder to
+`/lib/plugins/seaside` on the board. The firmware adds a new plugin switched off: switch
+it on from the board's settings page. `python3 tools/package.py` rewrites
+`seaside/package.json` (file list and hash) after a change.
+
+## Working on it
+
+On a computer, `tools/run.py` runs the plugin through `update()` against `tools/mock.py`
+and saves frames:
+
+    uv run --python pypy@3.11 --with pillow python tools/run.py OUT --visits 12 --seconds 8
+    uv run --python pypy@3.11 --with pillow python tools/run.py OUT --seconds 9 --start 5 --every 4
+    uv run --with pillow python tools/sheet.py sheet.png 4 2 OUT/*.png
+
+`--visits` brings it on screen again and again (a new scene each time), `--profile`
+prints the host time per frame and per kernel and how many pixels each kind of work
+touched. PyPy runs the viper kernels as plain Python many times faster than CPython;
+both work.
+
+On the board, from this computer over `mpremote mount` (nothing is written to the board,
+and it is always reset afterwards): `TIME=75 cap/run.sh` runs it for 40 s, printing frame
+times with each kernel's share, saving two screenshots to `cap/out` (turn them into PNGs
+with `tools/raw2png.py`) and going off screen for 3 s half way to time a new scene.
+
+The scenes, textures and look are original.
