@@ -1,0 +1,43 @@
+{
+  "name": "Last Light",
+  "version": "0.1.0",
+  "hash": "bde15cf304a9",
+  "description": "Lighthouse flares guard a harbour town from falling meteors",
+  "author": "Vincent Willcox",
+  "category": "Interactive",
+  "requires_internet": false,
+  "urls": [
+    [
+      "plugins/last_light/__init__.py",
+      "__init__.py"
+    ],
+    [
+      "plugins/last_light/art.py",
+      "art.py"
+    ],
+    [
+      "plugins/last_light/config.html",
+      "config.html"
+    ],
+    [
+      "plugins/last_light/game.py",
+      "game.py"
+    ],
+    [
+      "plugins/last_light/pilot.py",
+      "pilot.py"
+    ],
+    [
+      "plugins/last_light/thumbnail.png",
+      "thumbnail.png"
+    ],
+    [
+      "plugins/last_light/town.py",
+      "town.py"
+    ],
+    [
+      "plugins/last_light/vec.py",
+      "vec.py"
+    ]
+  ]
+}
