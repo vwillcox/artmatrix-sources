@@ -1,0 +1,81 @@
+{
+ "runs": [
+  {
+   "name": "p1vinyl",
+   "settings": {
+    "show": "demo",
+    "look": "vinyl",
+    "caption": "off"
+   },
+   "start": 30,
+   "seconds": 2.5,
+   "shots": [
+    31.6
+   ]
+  },
+  {
+   "name": "p2black",
+   "settings": {
+    "show": "demo",
+    "look": "vinyl",
+    "record": "black"
+   },
+   "start": 64,
+   "seconds": 3,
+   "shots": [
+    66.0
+   ]
+  },
+  {
+   "name": "p3cassette",
+   "settings": {
+    "show": "demo",
+    "look": "cassette"
+   },
+   "start": 30,
+   "seconds": 2.5,
+   "shots": [
+    31.5
+   ]
+  },
+  {
+   "name": "p4cover",
+   "settings": {
+    "show": "demo",
+    "look": "cover"
+   },
+   "start": 96,
+   "seconds": 3,
+   "shots": [
+    98.5
+   ]
+  },
+  {
+   "name": "p5glow",
+   "settings": {
+    "show": "demo",
+    "look": "glow"
+   },
+   "start": 126,
+   "seconds": 4,
+   "shots": [
+    129.0
+   ]
+  },
+  {
+   "name": "p6wall",
+   "settings": {
+    "show": "demo",
+    "look": "vinyl"
+   },
+   "start": 160,
+   "seconds": 9,
+   "shots": [
+    168.5
+   ]
+  }
+ ],
+ "only": [
+  "p2black"
+ ]
+}
