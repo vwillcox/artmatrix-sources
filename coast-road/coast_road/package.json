@@ -1,0 +1,47 @@
+{
+  "name": "Coast Road",
+  "version": "0.1.0",
+  "hash": "bcd1e48f60b3",
+  "description": "A road race that drives itself: coast, cliffs and tunnels",
+  "author": "Vincent Willcox",
+  "category": "3D",
+  "requires_internet": false,
+  "urls": [
+    [
+      "plugins/coast_road/__init__.py",
+      "__init__.py"
+    ],
+    [
+      "plugins/coast_road/art.py",
+      "art.py"
+    ],
+    [
+      "plugins/coast_road/atlas.py",
+      "atlas.py"
+    ],
+    [
+      "plugins/coast_road/config.html",
+      "config.html"
+    ],
+    [
+      "plugins/coast_road/game.py",
+      "game.py"
+    ],
+    [
+      "plugins/coast_road/pilot.py",
+      "pilot.py"
+    ],
+    [
+      "plugins/coast_road/thumbnail.png",
+      "thumbnail.png"
+    ],
+    [
+      "plugins/coast_road/track.py",
+      "track.py"
+    ],
+    [
+      "plugins/coast_road/vec.py",
+      "vec.py"
+    ]
+  ]
+}
