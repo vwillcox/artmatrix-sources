@@ -1,0 +1,79 @@
+{
+  "name": "Foundry",
+  "version": "0.1.0",
+  "hash": "1a5415896d71",
+  "description": "A maintenance robot fights through a foundry in 3D",
+  "author": "Vincent Willcox",
+  "category": "3D",
+  "requires_internet": false,
+  "urls": [
+    [
+      "plugins/foundry/__init__.py",
+      "__init__.py"
+    ],
+    [
+      "plugins/foundry/art.py",
+      "art.py"
+    ],
+    [
+      "plugins/foundry/atlas.py",
+      "atlas.py"
+    ],
+    [
+      "plugins/foundry/cells.py",
+      "cells.py"
+    ],
+    [
+      "plugins/foundry/config.html",
+      "config.html"
+    ],
+    [
+      "plugins/foundry/data/lv1.bin",
+      "data/lv1.bin"
+    ],
+    [
+      "plugins/foundry/data/lv2.bin",
+      "data/lv2.bin"
+    ],
+    [
+      "plugins/foundry/data/lv3.bin",
+      "data/lv3.bin"
+    ],
+    [
+      "plugins/foundry/data/spr.bin",
+      "data/spr.bin"
+    ],
+    [
+      "plugins/foundry/data/tex.bin",
+      "data/tex.bin"
+    ],
+    [
+      "plugins/foundry/data/tool.bin",
+      "data/tool.bin"
+    ],
+    [
+      "plugins/foundry/game.py",
+      "game.py"
+    ],
+    [
+      "plugins/foundry/level.py",
+      "level.py"
+    ],
+    [
+      "plugins/foundry/pilot.py",
+      "pilot.py"
+    ],
+    [
+      "plugins/foundry/thumbnail.png",
+      "thumbnail.png"
+    ],
+    [
+      "plugins/foundry/vec.py",
+      "vec.py"
+    ],
+    [
+      "plugins/foundry/view.py",
+      "view.py"
+    ]
+  ]
+}
