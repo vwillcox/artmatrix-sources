@@ -8,7 +8,8 @@ folder per plugin with its files and a package.json listing them.
     python3 build_repo.py --build         # run each project's tools/build.sh first
 
 Where the plugins come from:
-  * every ~/Projects/artmatrix-<name>/ project: each folder in it holding an
+  * every project folder in artmatrix-sources (the repository this script is in,
+    one folder per plugin project): each folder in it holding an
     __init__.py and a package.json is a plugin. Its build/<folder> output is used
     when there is one (the .mpy files the board runs), otherwise the folder
     itself. tools/, previews/, cap/, sim/ and the rest are never looked in.
@@ -38,14 +39,16 @@ from pathlib import Path
 
 HOME = Path.home()
 PROJECTS = HOME / "Projects"
+# artmatrix-sources: this script lives in its repo-tools/ folder
+SOURCES = Path(__file__).resolve().parent.parent
 PLUGINS_REPO = PROJECTS / "artmatrix-plugins"
 OUTPUT = PROJECTS / "artmatrix-my-plugins"
 
 # Plugins that live in the artmatrix-plugins clone rather than a project of their own
 FROM_PLUGINS_REPO = ("rail_clock", "mandelbrot")
 
-# ~/Projects/artmatrix-* folders that aren't plugin projects
-NOT_PROJECTS = {"artmatrix-plugins", "artmatrix-my-plugins", "artmatrix-repo-tools"}
+# artmatrix-sources folders that aren't plugin projects
+NOT_PROJECTS = {"repo-tools"}
 
 # Folders in a project that never hold a plugin, whatever is in them
 NOT_PLUGIN_DIRS = {"build", "tools", "previews", "cap", "sim", "shots", "levels", "data", "docs", "ci", "mock"}
@@ -99,8 +102,8 @@ def has_init(folder):
 
 def find_plugins(projects, plugins_repo, skip):
     found = []
-    for project in sorted(projects.glob("artmatrix-*")):
-        if not project.is_dir() or project.name in NOT_PROJECTS:
+    for project in sorted(projects.iterdir()):
+        if not project.is_dir() or project.name in NOT_PROJECTS or project.name.startswith("."):
             continue
         for folder in sorted(project.iterdir()):
             if not is_plugin_folder(folder) or folder.name in skip:
@@ -382,13 +385,13 @@ Copyright 2019 Google LLC, under the Apache License 2.0 in `LICENSE-santa-route`
 
 def write_notices(output, index):
     # the repository's README and licences, written once each, so later edits are kept
-    projects = Path.home() / "Projects"
+    projects = SOURCES
     licence = output / "LICENSE"
     if not licence.exists():
-        shutil.copyfile(projects / "artmatrix-vortex" / "LICENSE", licence)
+        shutil.copyfile(projects / "vortex" / "LICENSE", licence)
     route = output / "LICENSE-santa-route"
     if (output / "santa_tracker").is_dir() and not route.exists():
-        shutil.copyfile(projects / "artmatrix-santa-tracker" / "LICENSE-route", route)
+        shutil.copyfile(projects / "santa-tracker" / "LICENSE-route", route)
     readme = output / "README.md"
     if not readme.exists():
         names = index["plugins"]
@@ -402,7 +405,8 @@ def write_notices(output, index):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", type=Path, default=OUTPUT, help=f"where to build it (default {OUTPUT})")
-    parser.add_argument("--projects", type=Path, default=PROJECTS, help="the folder holding the artmatrix-* projects")
+    parser.add_argument("--projects", type=Path, default=SOURCES,
+                        help=f"the folder holding the plugin projects (default {SOURCES})")
     parser.add_argument("--plugins-repo", type=Path, default=PLUGINS_REPO, help="the artmatrix-plugins clone")
     parser.add_argument("--official-index", help=f"Pimoroni's index.json as a file or URL "
                                                  f"(default: {OFFICIAL_REF} in the artmatrix-plugins clone)")
