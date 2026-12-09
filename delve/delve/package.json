@@ -1,0 +1,47 @@
+{
+  "name": "Delve",
+  "version": "0.1.0",
+  "hash": "ee50c05ed0dc",
+  "description": "A cave digger that plays itself: boulders and gems fall and roll, glowmites burst into gems, hunters chase, crystal moss creeps, with a pilot from beginner to expert",
+  "author": "Vincent Willcox",
+  "category": "Scenes",
+  "requires_internet": false,
+  "urls": [
+    [
+      "plugins/delve/__init__.py",
+      "__init__.py"
+    ],
+    [
+      "plugins/delve/art.py",
+      "art.py"
+    ],
+    [
+      "plugins/delve/cave.py",
+      "cave.py"
+    ],
+    [
+      "plugins/delve/config.html",
+      "config.html"
+    ],
+    [
+      "plugins/delve/game.py",
+      "game.py"
+    ],
+    [
+      "plugins/delve/pilot.py",
+      "pilot.py"
+    ],
+    [
+      "plugins/delve/thumbnail.png",
+      "thumbnail.png"
+    ],
+    [
+      "plugins/delve/tiles.py",
+      "tiles.py"
+    ],
+    [
+      "plugins/delve/vec.py",
+      "vec.py"
+    ]
+  ]
+}
