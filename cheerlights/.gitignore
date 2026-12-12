@@ -1,0 +1,6 @@
+build/
+__pycache__/
+.ruff_cache/
+cap/out/
+art3d/
+previews/art/
