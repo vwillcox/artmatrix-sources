@@ -2,7 +2,8 @@
 # from the recordings in raw/ (see raw/SOURCES.md for each file's page and licence).
 # tools/make_bank.py builds bank/ from this.
 #
-# name      what the plugins call it (w_ Weather Scenes, s_ Seaside, r_ Coral Reefs)
+# name      what the plugins call it (w_ Weather Scenes, s_ Seaside, r_ Coral Reefs,
+#           t_ tropical reef)
 # src       the recording; start and length in seconds
 # loop      a bed that repeats (its last xfade seconds blend into its start), else a one-off
 # rate      22050, or 11025 for deep sounds (half the space; nothing above 5.5 kHz)
@@ -21,6 +22,8 @@ BSB_DC = "DenisChardonnet, BigSoundBank.com (CC0)"
 NOAA_PA = "NOAA Fisheries, Passive Acoustics Branch (public domain)"
 NOAA = "NOAA (public domain)"
 NPS = "National Park Service (public domain)"
+SANCTSOUND = "NOAA Office of National Marine Sanctuaries and U.S. Navy, SanctSound, via NOAA NCEI (public domain)"
+PMEL = "NOAA PMEL Acoustics Program (public domain)"
 
 R = "raw/"
 SOUNDS = [
@@ -112,4 +115,24 @@ SOUNDS = [
          start=17.6, length=10, rate=11025, fade_in=0.3, fade_out=1.5, credit="humpback whale song: " + NOAA_PA),
     dict(name="r_whale2", src=R + "reef/humpback-song-noaa/Meno-song-humpback-clip.mp3",
          start=34.9, length=8, rate=11025, fade_in=0.3, fade_out=1.5, credit="humpback whale song: " + NOAA_PA),
+
+    # ---------------------------------------------------------------- tropical reef
+    # The SanctSound recordings are raw hydrophone data with a large DC offset: the high-pass
+    # takes it out, or the levelling would measure the offset rather than the sound. The two
+    # .flac files are excerpts of NOAA NCEI recordings: see raw/SOURCES.md
+    dict(name="t_reef", src=R + "tropical/reef-hawaii-sanctsound-hi06/SanctSound_HI06_01_5373_200615031758_0-130s.flac",
+         start=50.6, length=12, loop=True, hp=100, xfade=2.0,
+         credit="tropical reef: snapping shrimp and reef fish off northwest Hawai'i island, SanctSound site HI06, " + SANCTSOUND),
+    dict(name="t_chorus", src=R + "tropical/fishchorus-floridakeys-sanctsound-fk02/SanctSound_FK02_01_671117353_20190415T193947Z_18311-18545s.flac",
+         start=163, length=12, loop=True, rate=11025, hp=100, xfade=2.0,
+         credit="evening reef fish chorus: Eastern Sambo reef, Florida Keys, SanctSound site FK02, " + SANCTSOUND),
+    dict(name="t_damsel1", src=R + "tropical/damselfish-samoa-pmel/Damselfish_Clip_American_Samoa_Hydrophone.wav",
+         start=19.5, length=1.0, rate=11025, hp=100, fade_out=0.15,
+         credit="damselfish: National Park of American Samoa hydrophone, " + PMEL),
+    dict(name="t_damsel2", src=R + "tropical/damselfish-samoa-pmel/Damselfish_Clip_American_Samoa_Hydrophone.wav",
+         start=5.7, length=1.0, rate=11025, hp=100, fade_out=0.15,
+         credit="damselfish: National Park of American Samoa hydrophone, " + PMEL),
+    dict(name="t_humpback", src=R + "tropical/humpback-maui-hihwnms/20210218-hihwnms-sanctsound-hi01-01-hwsong-20190216T045823Z.wav",
+         start=5.3, length=9.4, rate=11025, hp=40, fade_in=0.3, fade_out=0.5,
+         credit="humpback whale song off Olowalu, Maui: Hawaiian Islands Humpback Whale National Marine Sanctuary, " + NOAA),
 ]
