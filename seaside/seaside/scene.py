@@ -816,6 +816,8 @@ class Scene:
         self.gull_at = None
         self.gull_wait = random.randint(3000, 15000)
         self.gull_t = 0
+        self.gull_new = False  # set as a gull sets off, for the sounds
+        self.events = []  # each wave as it starts, for the sounds
         self.spawn(first=True)
         self.next_wave = int(self.period * 0.55)
 
@@ -862,6 +864,8 @@ class Scene:
         T[w + K.W_STR] = r.randint(215, 255)
         T[w + K.W_JIT] = r.randint(22, 50)
         T[w + K.W_ON] = 1
+        # for the sounds: ms until it breaks, its run up and slide back, how far and how big
+        self.events.append((200 if first else ta, tu, td, reach, amp))
 
     def step(self, dt):
         # dt in ms. waves, scrolls and drifts, all in whole numbers

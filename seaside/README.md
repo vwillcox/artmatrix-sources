@@ -97,3 +97,14 @@ that `uv run --with pillow python tools/sun_sheet.py` puts side by side in
 `cap/out/sun_sheet.png`.
 
 The scenes, textures and look are original.
+
+## Sound (optional)
+
+With a [Pimoroni Tiny FX W](https://shop.pimoroni.com/products/tiny-fx-w) and a small
+speaker plugged into the Art Matrix's Qw/ST port, Seaside plays the sea, a crash as each wave breaks on screen and the hiss as it slides back, and the gulls as they fly over, quietly. Without one nothing
+happens. Setting it up, and the sounds for the SD card (`/sd/sounds`, copied to the Tiny FX
+the first time), are in [sound/README.md](../sound/README.md).
+
+The **Sound** setting switches them on or off. How loud is *Sound volume* on the Art
+Matrix's main settings page, in the [custom firmware](https://github.com/vwillcox/artmatrix);
+Medium without it.

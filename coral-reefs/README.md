@@ -111,3 +111,14 @@ Reef data: NOAA Coral Reef Watch, 5 km Regional Virtual Stations (public domain,
 Government work). NOAA Coral Reef Watch. 2018, updated daily. NOAA Coral Reef Watch Version
 3.1 Daily 5 km Satellite Regional Virtual Station Time Series Data. College Park, Maryland,
 USA: NOAA Coral Reef Watch.
+
+## Sound (optional)
+
+With a [Pimoroni Tiny FX W](https://shop.pimoroni.com/products/tiny-fx-w) and a small
+speaker plugged into the Art Matrix's Qw/ST port, Coral Reefs plays the reef: the water, the crackle of snapping shrimp (loud on a healthy reef, fading as it bleaches), fish grunts, bubbles, passing dolphins and far-off whale song, quietly. Without one nothing
+happens. Setting it up, and the sounds for the SD card (`/sd/sounds`, copied to the Tiny FX
+the first time), are in [sound/README.md](../sound/README.md).
+
+The **Sound** setting switches them on or off. How loud is *Sound volume* on the Art
+Matrix's main settings page, in the [custom firmware](https://github.com/vwillcox/artmatrix);
+Medium without it.

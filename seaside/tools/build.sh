@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.." || exit 1
 rm -rf build/seaside
 mkdir -p build/seaside
-for name in kern scene sun; do
+for name in kern scene sun artsound; do
   uvx --from mpy-cross==1.29.0.post2 mpy-cross -march=armv7emsp -o "build/seaside/$name.mpy" "seaside/$name.py" || exit 1
 done
 cp seaside/__init__.py seaside/tex.bin seaside/config.html seaside/package.json seaside/thumbnail.png build/seaside/
