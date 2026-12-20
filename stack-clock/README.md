@@ -24,6 +24,8 @@ fills a block every four seconds.
 - **Topping out:** if the stack ever reaches the top, it greys from the bottom up and
   breaks apart, and the game starts again.
 
+With the CheerLights colour switched on, the digits and colon are built in shades of it (the game keeps its own colours). The colour is read from ThingSpeak channel 1417 over plain HTTP, at most every 30 seconds and only while the clock is on screen and nothing is being built or cleared; a new colour rebuilds the whole time in it. Until the first colour arrives the time uses the usual colours.
+
 The time rains in afresh each time the clock comes round in the rotation. Before the
 board has the time it shows dashes. The minute only plays out while the clock is on
 screen.
@@ -35,6 +37,7 @@ screen.
 | Clock | 24-hour or 12-hour |
 | Colours | a new set each hour, or always the same |
 | Pace | how fast the well plays: calm, normal or busy |
+| Use the CheerLights colour | off (the default), or on: the time is built in shades of the [CheerLights](https://cheerlights.com) colour, which anyone can change |
 
 ## Installing
 

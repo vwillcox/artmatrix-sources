@@ -163,3 +163,40 @@ _time.time = lambda: EPOCH["s"] + clock["ms"] // 1000
 tz = types.ModuleType("timezones")
 tz.utc_offset = lambda now: 0  # minutes: the tools give local time directly
 sys.modules["timezones"] = tz
+
+
+# the firmware's fetch module, for the CheerLights option: answers at once with the colour
+# named in CHEER (or the CHEER environment variable)
+CHEER = {"name": os.environ.get("CHEER", "red")}
+fetch = types.ModuleType("fetch")
+
+
+class AsyncFetch:
+    DONE = 2
+    ERROR = 3
+
+    def __init__(self, host, use_tls=True, timeout=10):
+        self.ok = self.err = None
+
+    def on_complete(self, fn):
+        self.ok = fn
+
+    def on_error(self, fn):
+        self.err = fn
+
+    def fetch(self, path, interval=0):
+        pass
+
+    def update(self):
+        self.ok(self)
+        return self.DONE
+
+    def reset(self):
+        pass
+
+    def to_json(self):
+        return {"feeds": [{"field1": CHEER["name"]}]}
+
+
+fetch.AsyncFetch = AsyncFetch
+sys.modules["fetch"] = fetch

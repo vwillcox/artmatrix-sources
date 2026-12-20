@@ -49,6 +49,7 @@ KIT = {
 }
 KIT_ORDER = ("pod", "bay", "decoys", "scoop", "beam", "booster", "autodock", "tanks", "lance")
 DANGER = ((24, 140, 64), (90, 255, 130), (255, 176, 48), (255, 64, 44))
+SAFE = DANGER[:2]  # the phosphor's end of the scale, which takes the CheerLights colour
 
 
 def setup(wire_module, galaxy, market, ships, hulls, starmap):
@@ -69,6 +70,12 @@ class Screens:
         self.floor_img = None
         self.local = None
         self.local_key = None
+
+    def repaint(self):
+        # the phosphor's colour changed: forget the pictures drawn in the old one
+        self.glyph_cache = {}
+        self.galaxy_img = None
+        self.floor_img = None
 
     def pen(self, c, k=1.0):
         return self.view.pen(c, k)

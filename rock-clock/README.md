@@ -42,6 +42,13 @@ fight, show the clock on its own or set a longer rotation time.
 | Look | neon colours, or all white like an old vector screen |
 | Rocks | calm, some or lots |
 | Trails | moving lines leave a fading glow |
+| Use the CheerLights colour | off (the default) or on: the time's digits take the current [CheerLights](https://cheerlights.com) colour |
+
+With the CheerLights switch on, the clock reads ThingSpeak channel 1417 over plain HTTP
+while it is on screen, at most every 30 seconds, and only while no minute or hour is
+being played out. A new colour goes on while the digits are whole: they flash into it.
+The rocks, ship, saucer and sparks keep their own colours. With it off the clock is
+exactly as before and never goes online.
 
 ## Installing
 

@@ -1,7 +1,7 @@
 {
   "name": "Vortex",
-  "version": "0.1.0",
-  "hash": "18468831db5d",
+  "version": "0.2.0",
+  "hash": "3955ebb17ad8",
   "description": "A tube shooter that plays itself: sixteen glowing wireframe tubes, with a pilot from beginner to expert",
   "author": "Vincent Willcox",
   "category": "Scenes",

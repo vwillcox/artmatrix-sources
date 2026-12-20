@@ -60,6 +60,18 @@ def ink(r, g, b):
     return v - 0x100000000
 
 
+def tint(c, rgb, k=1.0):
+    # a phosphor green moved to another hue (rgb, a vivid colour with a channel at 255):
+    # its white part and its peak stay, so the shading still reads. blue is lifted a
+    # little towards white or its dim lines go dark; k dims the whole colour
+    if rgb is None:
+        return c
+    w, v = min(c), max(c)
+    w += (v - w) * max(0, 80 - (4 * rgb[0] + 5 * rgb[1] + rgb[2]) // 10) / 150
+    return (int((w + (v - w) * rgb[0] / 255) * k), int((w + (v - w) * rgb[1] / 255) * k),
+            int((w + (v - w) * rgb[2] / 255) * k))
+
+
 # draw()'s settings, filled in by place(): rotation (9), translation (3), eye in model
 # space (3), sun in model space (3), near, focal x16, centre x, centre y, width,
 # height, bright colour, dim colour

@@ -1,7 +1,8 @@
 # Runs Stack Clock on the board for 70 seconds from this computer (over mpremote mount), so
 # a minute always turns. Times frames, and saves screenshots to cap/out as the bar waits
 # (sc_00), just after it lands (sc_01) and once the new digit is built (sc_02).
-# Nothing is written to the board: its error log is sent here too.
+# Nothing is written to the board: its error log is sent here too. cap/cheer.py runs it
+# from build/stack_clock (the .mpy the board runs) with the CheerLights colour switched on.
 import sys
 import time
 import gc
@@ -10,7 +11,31 @@ sys.path.append("/")  # the firmware's config module, which timezones reads (not
 
 SECONDS = 70
 
-plugin = __import__("/remote/stack_clock")
+CHEER = globals().get("CHEER", False)
+if CHEER:
+    import network
+
+    if not network.WLAN(network.STA_IF).isconnected():
+        import wifi  # the firmware's own, which reads config.py
+
+        wifi.connect(timeout=20)
+    print("wifi connected:", network.WLAN(network.STA_IF).isconnected())
+    import plugin_config
+
+    _real = plugin_config.plugin_config
+
+    def _forced(name, defaults):
+        out = _real(name, defaults)
+        out["cheer"] = "on"
+        return out
+
+    plugin_config.plugin_config = _forced
+    plugin = __import__("/remote/build/stack_clock")
+    plugin_config.plugin_config = _real
+    print("cheer", plugin.cheer)
+    seen = 0
+else:
+    plugin = __import__("/remote/stack_clock")
 plugin.error_log = lambda: "/remote/cap/out/errors.txt"
 start = time.ticks_ms()
 last_report = start
@@ -35,6 +60,11 @@ while True:
     if plugin.art is None:
         print("load step %d took %d ms" % (plugin.loading, took))
         continue
+    if CHEER and plugin.K.feed is not None and plugin.K.feed.serial != seen:
+        seen = plugin.K.feed.serial
+        print("%5.1fs colour %s, that frame %d ms" % (elapsed / 1000, plugin.K.feed.colour, took))
+    elif CHEER and took > 40:
+        print("%5.1fs slow frame %d ms, feed busy %s" % (elapsed / 1000, took, plugin.K.feed is not None and plugin.K.feed.busy))
     frames += 1
     total += took
     worst = max(worst, took)

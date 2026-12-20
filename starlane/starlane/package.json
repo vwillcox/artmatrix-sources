@@ -1,7 +1,7 @@
 {
   "name": "Starlane",
-  "version": "0.1.0",
-  "hash": "f994221bd135",
+  "version": "0.2.0",
+  "hash": "7a7f9cfdfe2e",
   "description": "A space trader that plays itself in green wireframe: trading, dogfights, docking and a slowly better ship",
   "author": "Vincent Willcox",
   "category": "Scenes",

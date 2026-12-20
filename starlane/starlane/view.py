@@ -26,6 +26,8 @@ WHITE = (215, 255, 225)
 AMBER = (255, 176, 48)
 RED = (255, 64, 44)
 CYAN = (90, 235, 215)
+PHOSPHOR = (GREEN, DIM, FAINT, WHITE)  # kept, so the CheerLights colour can come off again
+TINT = None  # the CheerLights colour the phosphor is painted in, or None for green
 VIEW_H = 104  # the window above the instruments
 RX, RY, RAD = 64, VIEW_H + 12, 10  # the radar
 PX = 88  # where the right-hand instruments start
@@ -35,6 +37,42 @@ FOCAL = 91.4
 
 def rgb(c, k=1.0):
     return color.rgb(int(c[0] * k), int(c[1] * k), int(c[2] * k))
+
+
+def paint(colour, *others):
+    # the phosphor in another colour (None: green again), here and in the other modules
+    # that keep their own copies of it. the views' caches must be cleared after
+    global GREEN, DIM, FAINT, WHITE, TINT
+    TINT = colour
+    TINTED.clear()
+    green, dim, faint, white = (tinted(c) for c in PHOSPHOR)
+    if colour is not None:
+        white = wire.tint(PHOSPHOR[3], colour)  # full strength, even in white
+    GREEN, DIM, FAINT, WHITE = green, dim, faint, white
+    for m in others:
+        m.GREEN, m.DIM, m.FAINT, m.WHITE = green, dim, faint, white
+        if hasattr(m, "SAFE"):
+            m.DANGER = tuple(tinted(c) for c in m.SAFE) + m.DANGER[2:]
+    colour_tables()
+
+
+TINTED = {}
+
+
+def tinted(c):
+    # a phosphor colour in the CheerLights colour, if there is one. in white everything
+    # but WHITE is dimmed a little, to keep the highlights apart
+    if TINT is None:
+        return c
+    t = TINTED.get(c)
+    if t is None:
+        t = TINTED[c] = wire.tint(c, TINT, 0.8 if min(TINT) > 180 else 1.0)
+    return t
+
+
+def phosphor(r, g, b):
+    # an ink in the phosphor's colour, for the stars and dust
+    return wire.ink(*tinted((r, g, b)))
 
 
 def unit(x, y, z):
@@ -84,24 +122,28 @@ class View:
         self.models = {}
         self.globe = None
         self.globe_key = None
+        self.hangar_cam = Camera()
+        self.sweep = 0.0
+        self.t = 0.0
+        self.marks = None  # a dict to time each part of draw() into
+        self.mark_t = 0
+        self.repaint()
+
+    def repaint(self):
+        # (re)make everything that holds a phosphor colour
         r = G.Rand(7)
         n = 110
         stars = []
         for _ in range(n):
             x, y, z = unit(r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1))
             b = r.randrange(70, 230)
-            stars.append((x, y, z, wire.ink(b // 2, b, (b * 3) // 4)))
+            stars.append((x, y, z, phosphor(b // 2, b, (b * 3) // 4)))
         self.stars = wire.points(stars)
         self.dust = wire.points([(r.uniform(0, DUST), r.uniform(0, DUST), r.uniform(0, DUST),
-                                  wire.ink(60, 170, 90)) for _ in range(26)], DUST)
+                                  phosphor(60, 170, 90)) for _ in range(26)], DUST)
         self.panel_bg = None
-        self.hangar_cam = Camera()
         self.pens = {}
-        self.sweep = 0.0
-        self.t = 0.0
         self.inks = {}
-        self.marks = None  # a dict to time each part of draw() into
-        self.mark_t = 0
 
     def mark(self, label):
         if self.marks is not None:
@@ -614,7 +656,8 @@ class View:
             wob = math.sin(t * 3 + k) * 3 * phase
             shade = 0.25 + 0.75 * phase
             col = (int(60 + 40 * math.sin(k + colour_shift)), 255, int(130 + 60 * math.sin(k * 0.7)))
-            wire.ring(fb, wire.params, int(64 + wob), int(64 - wob * 0.6), rad, self.ink(col, round(shade, 1)))
+            wire.ring(fb, wire.params, int(64 + wob), int(64 - wob * 0.6), rad,
+                      self.ink(tinted(col), round(shade, 1)))
 
 
 SUN_COLOURS = ((255, 250, 225), (255, 236, 160), (255, 196, 120), (255, 150, 100), (200, 225, 255))

@@ -34,9 +34,12 @@ each recent game rises, with the best marked.
 | Pilot | beginner, average, skilled, expert: usually reach level 5, 14, 29 and about 40 |
 | Pace | slow, normal, fast |
 | Trails | moving lines leave a fading glow |
+| Use the CheerLights colour | off (default) or on: the tube takes the current [CheerLights](https://cheerlights.com) colour (dark colours lifted so it stays visible), and the ship and its lane a contrast colour; enemies keep their own colours |
 
 The settings page also lists past games. They are saved to `/sd/vortex/games.json` when
 there is an SD card, otherwise beside the plugin.
+
+With CheerLights on, the colour is read from ThingSpeak channel 1417 over plain HTTP, only while Vortex is on screen and at most every 30 seconds. A read only starts in the dive between tubes or on the scoreboard after a game, so a new colour shows on the next tube.
 
 ## Installing
 

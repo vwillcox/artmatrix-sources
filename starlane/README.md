@@ -31,6 +31,13 @@ and a short memorial plays before the next commander starts out.
 | Way of life | trader, hunter, miner, pirate, explorer: what they do with it |
 | Pace | slow, normal, fast |
 | Glow | phosphor afterglow behind moving lines |
+| Use the CheerLights colour | off by default. When on, the green lines, stars and gauges take the current [CheerLights](https://cheerlights.com) colour, with the same shading (blue is lifted a little so dim lines stay visible). Warning colours, lasers and other ships' radar colours stay as they are |
+
+The CheerLights colour is read from ThingSpeak channel 1417 over plain HTTP, only while
+Starlane is on screen, at most every 30 seconds, and only while the ship is docked at a
+station, where the screens are calm enough to hide the short pause of a read (so a new
+colour is painted on at the next station). The colour is kept when the settings are
+saved. Without a connection the lines stay green.
 
 The settings page also shows the commander's record: rank, credits, ship, fittings, days
 and jumps, legal status, the last few entries of their log, and the commanders before

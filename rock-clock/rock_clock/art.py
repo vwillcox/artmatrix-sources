@@ -38,7 +38,7 @@ def copies(x, y, r):
 
 class Art:
     def __init__(self, look="neon", glow=True):
-        self.c = LOOKS.get(look, LOOKS["neon"])
+        self.c = dict(LOOKS.get(look, LOOKS["neon"]))  # a copy: tint() changes it
         self.glow = glow
         self.inks = {}
         self.sparks = array("i", [0] * (1 + 6 * MAX_SPARKS))
@@ -58,6 +58,15 @@ class Art:
                       (c[2] + (w[2] - c[2]) * white) * k)
             self.inks[key] = v
         return v
+
+    def tint(self, rgb):
+        # the time in another colour (the CheerLights one): True if it changed
+        if rgb is None or rgb == self.c["digit"]:
+            return False
+        self.c["digit"] = rgb
+        self.inks = {k: v for k, v in self.inks.items() if k[0] != "digit"}
+        self.solid = {}
+        return True
 
     def rgb(self, name):
         c = self.c[name]
