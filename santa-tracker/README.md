@@ -39,6 +39,10 @@ Copy the `santa_tracker` folder to `/lib/plugins/` on the board (3 MB, most of i
 films), then switch it on from the board's settings page. `tools/deploy.sh` does the
 copying over USB with mpremote.
 
+**SD card.** The films are read from the SD card if they are in `/sd/santa_tracker/clips`
+(copy the `.clip` files there), else from the plugin's own `clips/` folder; with neither, the
+scenes run without their films. The settings page says which it found.
+
 ## Where things come from
 
 - **The route** is the one in Google's Santa Tracker for Android,
