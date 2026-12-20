@@ -9,8 +9,12 @@
 # newyear: more fireworks, and the year written across the top of the sky.
 #
 # the weather itself is left alone: it still only snows when it's snowing
+#
+# with the cheerlights setting on, the christmas lights all take the CheerLights colour,
+# which anyone can change (cheerlights.com). see "the CheerLights colour" below
 import math
 import micropython
+import time
 from array import array
 from random import getrandbits, randint, uniform
 
@@ -235,6 +239,113 @@ def hang():
     LIGHT_STATE[0] = len(lights)
 
 
+# the lights' colours again: all of them in rgb, or the usual mix for None
+def paint(rgb):
+    for at in range(LIGHT_STATE[0]):
+        LIGHTS[at * LIGHT + 5] = pack(rgb or LIGHT_COLOURS[(at * 3 + at // 5) % len(LIGHT_COLOURS)])
+
+
+# --- the CheerLights colour, for the christmas lights ---
+
+# read from ThingSpeak channel 1417 over plain HTTP (no TLS handshake to stall a frame),
+# only while the christmas lights are on screen, at most every POLL_MS, and only started
+# in a quiet frame, as __init__ judges it: the first read looks the name up, which can
+# stall a frame by a few hundred ms. this module stays imported when the settings page
+# reloads __init__, so the colour and the connection outlast a save. the same approach
+# as the Gingerbread Clock and CheerLights Scenes plugins
+
+# how each colour shows on the panel: the feed's own hex values are web colours, dim or
+# muddy as light (green is #008000). at most 252, so the brightest twinkle stays in its byte
+VIVID = {
+    "red": (252, 0, 0), "green": (0, 252, 0), "blue": (0, 48, 252), "cyan": (0, 252, 228),
+    "white": (252, 252, 252), "warmwhite": (252, 188, 108), "oldlace": (252, 188, 108),
+    "purple": (150, 0, 252), "magenta": (252, 0, 198), "yellow": (252, 218, 0),
+    "orange": (252, 100, 0), "pink": (252, 80, 150),
+}
+POLL_MS = 30000
+RETRY_MS = 60000
+
+# __init__ sets this from the setting each time it's imported
+cheer = False
+
+
+class Feed:
+    def __init__(self):
+        from fetch import AsyncFetch
+
+        self.AsyncFetch = AsyncFetch
+        self.api = AsyncFetch("api.thingspeak.com", use_tls=False, timeout=10)
+        self.api.on_complete(self._done)
+        self.api.on_error(self._failed)
+        self.busy = False
+        self.next_at = None
+        self.colour = None  # rgb, once a colour has been read
+
+    def due(self):
+        return self.next_at is None or time.ticks_diff(time.ticks_ms(), self.next_at) >= 0
+
+    def update(self):
+        now = time.ticks_ms()
+        if not self.busy:
+            if not self.due():
+                return
+            try:
+                self.api.fetch("/channels/1417/feeds.json?results=1", interval=0)
+            except Exception:  # noqa: BLE001
+                self.api.reset()
+                self.next_at = time.ticks_add(now, RETRY_MS)
+                return
+            self.busy = True
+        try:
+            status = self.api.update()
+        except Exception as e:  # noqa: BLE001
+            print("weather scenes: cheerlights poll failed:", repr(e))
+            self.busy = False
+            self.next_at = time.ticks_add(now, RETRY_MS)
+            return
+        if status == self.AsyncFetch.DONE or status == self.AsyncFetch.ERROR:
+            self.busy = False
+
+    def _failed(self, fetch):
+        print("weather scenes: cheerlights HTTP", fetch.http_status)
+        self.next_at = time.ticks_add(time.ticks_ms(), RETRY_MS)
+        return True  # handled, don't raise
+
+    def _done(self, fetch):
+        self.next_at = time.ticks_add(time.ticks_ms(), POLL_MS)
+        try:
+            name = (fetch.to_json()["feeds"][-1].get("field1") or "").strip().lower()
+        except Exception:  # noqa: BLE001
+            return
+        if name in VIVID:
+            self.colour = VIVID[name]
+
+
+feed = None
+
+
+# __init__ calls this each frame the christmas lights are on screen, with the setting on.
+# quiet says nothing heavy is going on: a new poll starts only then, and only if the land
+# wasn't redrawn this frame. one under way is stepped on regardless, a little a frame
+calm = None
+
+
+def poll(quiet):
+    global feed, calm
+    quiet = quiet and scenery.drawn == calm
+    calm = scenery.drawn
+    if feed is None:
+        if not quiet:
+            return
+        try:
+            feed = Feed()
+        except Exception as e:  # noqa: BLE001
+            print("weather scenes: no cheerlights:", repr(e))
+            return
+    if feed.busy or (quiet and feed.due()):
+        feed.update()
+
+
 # --- what's drawn onto the land ---
 
 # presents: across and down from the tree's foot to their bottom left, width, height,
@@ -335,8 +446,10 @@ def bats(w, step):
 
 # --- each frame ---
 
-# the theme and land the lights and fire were last set up for
+# the theme and land the lights and fire were last set up for, and the CheerLights colour
+# they were painted in (None for their usual mix)
 hung = None
+painted = None
 # seconds to the next firework, the twinkle's clock and the candles' flicker
 next_burst = 0.0
 twinkled = 0.0
@@ -390,7 +503,7 @@ def behind(w, t):  # noqa: ARG001
 # after the tree, before the grass in front of it: the lights, the fire, the candles and
 # the bats
 def front(w, t):  # noqa: ARG001
-    global hung, twinkled, flickered
+    global hung, painted, twinkled, flickered
     theme = w.get("theme")
     step = sky.dt
     pixels = memoryview(screen)
@@ -398,6 +511,12 @@ def front(w, t):  # noqa: ARG001
         if hung != scenery.drawn:
             hung = scenery.drawn
             hang()
+            painted = None
+        # with the setting off, or no colour read yet, they keep the mix hang() gave them
+        colour = feed.colour if cheer and feed is not None else None
+        if colour != painted:
+            painted = colour
+            paint(colour)
         twinkled = (twinkled + 150 * step) % 256
         LIGHT_STATE[1] = int(twinkled)
         # they glow a little by day too, or they'd be lost in the green

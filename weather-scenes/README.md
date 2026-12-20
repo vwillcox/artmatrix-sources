@@ -37,6 +37,13 @@ a bottom corner the grass grows up over their feet.
 
 The weather itself is left alone: it only snows at Christmas when it's snowing.
 
+With **Use the CheerLights colour for the Christmas lights** ticked (it's off unless you
+tick it), the lights on the tree all take the current [CheerLights](https://cheerlights.com/)
+colour, which anyone in the world can change. It's read from CheerLights' public ThingSpeak
+channel over plain HTTP, every 30 seconds at most and only while the Christmas lights are
+on screen. Until the first colour comes in, and with the box unticked, the lights keep
+their usual mix of colours.
+
 ## Settings
 
 On the plugin's config page:
@@ -48,6 +55,7 @@ On the plugin's config page:
 - **Beach from:** how warm a clear day has to be for the beach.
 - **Season:** by the calendar (and the hemisphere), or one fixed.
 - **Festive days:** by the calendar, off, or one fixed.
+- **Use the CheerLights colour for the Christmas lights:** off unless ticked.
 - **Show:** the live weather, or a demo that steps through all 24 scenes.
 
 ## How it works
@@ -94,3 +102,14 @@ there, put `weather_scenes/` in that repository and run its `ci/generate_package
 The code is under the MIT License (`LICENSE`). The temperature's digits are Fredoka Bold,
 under the SIL Open Font License 1.1 (`weather_scenes/OFL-Fredoka.txt`). Weather data is
 from Open-Meteo.
+
+## Sound (optional)
+
+With a [Pimoroni Tiny FX W](https://shop.pimoroni.com/products/tiny-fx-w) and a small
+speaker plugged into the Art Matrix's Qw/ST port, Weather Scenes plays the weather: rain, hail, the wind, thunder after each flash, birds by day, crickets on a summer night, the sea at the beach and the fireworks, quietly. Without one nothing
+happens. Setting it up, and the sounds for the SD card (`/sd/sounds`, copied to the Tiny FX
+the first time), are in [sound/README.md](../sound/README.md).
+
+The **Sound** setting switches them on or off. How loud is *Sound volume* on the Art
+Matrix's main settings page, in the [custom firmware](https://github.com/vwillcox/artmatrix);
+Medium without it.

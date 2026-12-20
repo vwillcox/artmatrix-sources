@@ -5,7 +5,8 @@ it: blossom in spring, full leaf in summer, falling leaves in autumn and a bare
 tree in winter. Rain falls from grey cloud, snow settles, fog rolls over the
 land, and a tree sways harder the stronger the wind blows. Night, sunrise and
 sunset light the whole scene. A few days of the year dress it up, as festive.py
-has them: Christmas, Halloween, Bonfire Night and New Year.
+has them: Christmas, Halloween, Bonfire Night and New Year. With the cheer
+setting on, the Christmas lights take the CheerLights colour.
 
 This file fetches the weather from Open-Meteo, turns it into the state dict
 `w`, and calls the layers in sky.py and scenery.py to draw it, then puts the
@@ -15,6 +16,7 @@ through every kind of scene instead, without the network.
 """
 
 import math
+import random
 import time
 
 from fetch import AsyncFetch
@@ -27,6 +29,7 @@ sky = __import__(__name__ + "/sky")
 scenery = __import__(__name__ + "/scenery")
 temperature = __import__(__name__ + "/temperature")
 festive = __import__(__name__ + "/festive")
+artsound = __import__(__name__ + "/artsound")
 
 # °c a clear or fair day must reach to be a beach day, the choices on the settings page
 BEACH_FROM = (18, 20, 22, 25)
@@ -49,7 +52,9 @@ cfg = plugin_config("weather_scenes", {
     "beach": 20,  # one of BEACH_FROM
     "season": "auto",  # auto, by the calendar, or one of SEASONS
     "theme": "auto",  # auto, by the calendar, off, or one of THEMES
+    "cheer": False,  # a checkbox: the christmas lights in the CheerLights colour
     "show": "live",  # live, or demo to step through every scene
+    "sound": "on",  # through a Tiny FX W on the Qw/ST port; how loud is the Art Matrix's own setting
 })
 lat = cfg["lat"]
 lng = cfg["lng"]
@@ -67,7 +72,10 @@ if blended:
 beach = cfg["beach"] if cfg["beach"] in BEACH_FROM else 20
 season = cfg["season"] if cfg["season"] in SEASONS else "auto"
 theme = cfg["theme"] if cfg["theme"] in THEMES or cfg["theme"] == "off" else "auto"
+cheer = cfg["cheer"]
+festive.cheer = cheer
 show = cfg["show"] if cfg["show"] in ("live", "demo") else "live"
+sound_level = "off" if cfg.get("sound") == "off" else "on"  # (older settings said quiet, normal or loud)
 
 
 def read_location(saved):
@@ -411,6 +419,10 @@ FADE_TIME = 1.5
 FADE_GAP_MS = 1000
 previous = image(screen.width, screen.height)
 fade_left = 0
+# when the plugin last came on screen, or was imported. the CheerLights colour isn't
+# read for CHEER_WAIT_MS after: the host's fade between plugins wants quick frames
+on_at = last_ticks
+CHEER_WAIT_MS = 2500
 # the land and sky on screen, "loading" before the first reading, None before the
 # first frame. and the surface they're on
 shown_land = None
@@ -451,11 +463,13 @@ def draw_loading():
 
 
 def update():
-    global clock_ms, last_ticks, light_at, fade_left, shown_land, shown_sky, last_screen
+    global clock_ms, last_ticks, light_at, fade_left, shown_land, shown_sky, last_screen, on_at
 
     ticks = time.ticks_ms()
     step = time.ticks_diff(ticks, last_ticks)
     last_ticks = ticks
+    if step >= FADE_GAP_MS:
+        on_at = ticks
     clock_ms += step
     t = clock_ms / 1000
 
@@ -528,3 +542,85 @@ def update():
         screen.alpha = int(255 * max(fade_left, 0) / FADE_TIME)
         screen.blit(previous, 0, 0)
         screen.alpha = 255
+
+    if cheer and ready and w["theme"] == "christmas":
+        # the christmas lights are showing, so the CheerLights colour is read now and then.
+        # a new read starts only in a quiet frame: no fade, no layers being redrawn, no
+        # weather fetch under way, and not just come on screen
+        festive.poll(fade_left <= 0 and not sky.jobs and time.ticks_diff(ticks, on_at) > CHEER_WAIT_MS
+                     and (show == "demo" or api_data.status != AsyncFetch.FETCHING))
+
+    hear(ready, t, step)
+
+
+# ---------------------------------------------------------------- the sounds
+# played by a Tiny FX W on the Qw/ST port (artsound); without one this costs nothing.
+# slot 0 rain or hail, 1 the wind, 2 the place: the sea, birds, a summer night
+snd = artsound.Sound(sound_level)
+BIRDS = {"spring": 0.5, "summer": 0.42, "autumn": 0.25, "winter": 0.12}  # how many by day
+THUNDER_FAR = ("w_thunder2", "w_thunder3")
+FIREWORKS = ("w_firework1", "w_firework2", "w_firework3")
+heard_since = 10.0  # sky.since as last seen: it drops back to 0 with each strike
+heard_burst = 0.0  # festive.next_burst as last seen: it jumps up with each firework
+owl_in = 30.0
+sound_said = False
+
+
+def hear(ready, t, step):
+    global heard_since, heard_burst, owl_in, sound_said
+    try:
+        if not ready:
+            for slot in (0, 1, 2):
+                snd.bed(slot, None)
+            snd.update()
+            return
+        rain = w["rain"]
+        land = w["land"]
+        day = w["day"]
+        if w["hail"]:
+            snd.bed(0, "w_hail", 0.55, 2000)
+        elif rain >= 2:
+            snd.bed(0, "w_rain3", 0.5 if rain == 2 else 0.72, 2000)
+        elif rain == 1:
+            snd.bed(0, "w_rain1", 0.4 if w["sky"] == "drizzle" else 0.58, 2000)
+        else:
+            snd.bed(0, None)
+        # the wind rises and falls a little, like the tree's sway
+        speed = max(w["wind"], w["gust"] * 0.7)
+        sway = 0.85 + 0.15 * math.sin(t * 0.41) * math.sin(t * 0.13 + 1)
+        if speed >= 26:
+            snd.bed(1, "w_wind2", min(0.8, 0.35 + 0.4 * (speed - 26) / 35) * sway, 2500)
+        elif speed >= 7:
+            snd.bed(1, "w_wind1", (0.15 + 0.45 * (speed - 7) / 19) * sway, 2500)
+        else:
+            snd.bed(1, None)
+        dry = rain == 0 and not w["storm"] and not w["hail"]
+        if land == "beach":
+            snd.bed(2, "s_sea", 0.45, 2500)
+        elif dry and day > 0.5 and land in BIRDS:
+            snd.bed(2, "w_birds", BIRDS[land] * min(1.0, (day - 0.5) * 4), 3000)
+        elif dry and day < 0.3 and land == "summer" and w["temp"] >= 12:
+            snd.bed(2, "w_night", 0.32, 3000)
+        else:
+            snd.bed(2, None)
+        # thunder after each flash: a near strike soon and loud, a far one later and soft
+        if sky.since < heard_since:
+            if random.random() < 0.4:
+                snd.play("w_thunder1", 0.75, random.randint(150, 700))
+            else:
+                snd.play(random.choice(THUNDER_FAR), 0.5, random.randint(1200, 3500))
+        heard_since = sky.since
+        if w["theme"] in ("bonfire", "newyear") and festive.next_burst > heard_burst + 0.05:
+            snd.play(random.choice(FIREWORKS), 0.4, random.randint(250, 900))
+        heard_burst = festive.next_burst
+        # an owl now and then on a dry night in the country
+        if dry and day < 0.2 and land != "beach":
+            owl_in -= step / 1000
+            if owl_in <= 0:
+                owl_in = random.uniform(40, 120)
+                snd.play("w_owl", 0.3)
+        snd.update()
+    except Exception as e:  # never let the sound spoil the picture
+        if not sound_said:
+            sound_said = True
+            print("weather scenes: sound:", repr(e))
