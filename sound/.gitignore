@@ -1,0 +1,4 @@
+raw/*
+!raw/SOURCES.md
+build/
+__pycache__/
