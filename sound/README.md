@@ -35,7 +35,7 @@ speaker, plugged into one of the Art Matrix's Qw/ST ports.
 | `artsound.py` | the Art Matrix end, copied into each plugin's folder: `bed(slot, name, gain)`, `play(name, gain, delay_ms)`, `update()` once a frame |
 | `bank.py`, `tools/make_bank.py` | the sound bank: which recording each sound comes from and how it is cut, looped and levelled; builds `bank/` |
 | `raw/` | the recordings (not in git: 443 MB); `raw/SOURCES.md` says where each came from and its licence |
-| `bank/` | the built sounds (40, 2.0 MB: weather, seaside, a Georgia reef and a tropical reef), `index.txt` and `CREDITS.txt`: copy to the SD card as `/sounds`. Every recording is public domain or CC0 |
+| `bank/` | the built sounds (37, 1.9 MB: weather, seaside, a Georgia reef, and calm water and muffled waves for Luminous Tide), `index.txt` and `CREDITS.txt`: copy to the SD card as `/sounds`. Every recording is public domain or CC0 |
 
 ## Setting up a Tiny FX W
 

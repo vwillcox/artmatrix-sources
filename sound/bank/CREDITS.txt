@@ -35,8 +35,5 @@ r_dolphin1: common dolphin whistles: NOAA Fisheries, Passive Acoustics Branch (p
 r_dolphin2: bottlenose dolphin: NOAA Fisheries, Passive Acoustics Branch (public domain)
 r_whale1: humpback whale song: NOAA Fisheries, Passive Acoustics Branch (public domain)
 r_whale2: humpback whale song: NOAA Fisheries, Passive Acoustics Branch (public domain)
-t_reef: tropical reef: snapping shrimp and reef fish off northwest Hawai'i island, SanctSound site HI06, NOAA Office of National Marine Sanctuaries and U.S. Navy, SanctSound, via NOAA NCEI (public domain)
-t_chorus: evening reef fish chorus: Eastern Sambo reef, Florida Keys, SanctSound site FK02, NOAA Office of National Marine Sanctuaries and U.S. Navy, SanctSound, via NOAA NCEI (public domain)
-t_damsel1: damselfish: National Park of American Samoa hydrophone, NOAA PMEL Acoustics Program (public domain)
-t_damsel2: damselfish: National Park of American Samoa hydrophone, NOAA PMEL Acoustics Program (public domain)
-t_humpback: humpback whale song off Olowalu, Maui: Hawaiian Islands Humpback Whale National Marine Sanctuary, NOAA (public domain)
+t_reef: underwater current: Underwater (a waterfall through a hydrophone), Joseph Sardin & Axeline T., BigSoundBank.com (CC0), softened
+t_surf: waves from under water: Sea waves Atlantic, Joseph Sardin, BigSoundBank.com (CC0), muffled
