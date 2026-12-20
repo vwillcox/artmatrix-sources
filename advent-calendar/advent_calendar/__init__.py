@@ -811,6 +811,8 @@ def update():
                 S.tour_at += 1  # the tour moves on once a door is really shown
             elif FEED is not None and vt > 30000:
                 FEED.ask()
+        elif FEED is not None and shows and FEED.rgb is not None:
+            FEED.ask()  # holding still between films: a later read (only the first can stall)
     elif phase == ZOOM:
         zoomed(ease(pt / ZOOM_MS), vt)
         if pt >= ZOOM_MS:

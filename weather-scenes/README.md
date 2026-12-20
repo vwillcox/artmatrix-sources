@@ -39,10 +39,13 @@ The weather itself is left alone: it only snows at Christmas when it's snowing.
 
 With **Use the CheerLights colour for the Christmas lights** ticked (it's off unless you
 tick it), the lights on the tree all take the current [CheerLights](https://cheerlights.com/)
-colour, which anyone in the world can change. It's read from CheerLights' public ThingSpeak
-channel over plain HTTP, every 30 seconds at most and only while the Christmas lights are
-on screen. Until the first colour comes in, and with the box unticked, the lights keep
-their usual mix of colours.
+colour, which anyone in the world can change. On vwillcox's [custom firmware](https://github.com/vwillcox/artmatrix) it comes
+from the firmware's CheerLights service the moment it changes; otherwise it's read from
+CheerLights' public ThingSpeak channel over plain HTTP, every 15 seconds and only while the
+Christmas lights are on screen (a colour another CheerLights plugin read in the last 15
+seconds is used at once; `weather_scenes/cheer.py` is the helper these plugins share). Until
+the first colour comes in, and with the box unticked, the lights keep their usual mix of
+colours.
 
 ## Settings
 

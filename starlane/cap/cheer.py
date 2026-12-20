@@ -55,13 +55,13 @@ while True:
         f2 = plugin.K.feed
         if f2 is not None and (f is None or busy0 or f2.busy or f2.next_at != next0):
             poll_frames.append((elapsed / 1000, took, g.mode))
-        if not saved and f2 is not None and f2.known and plugin.K.painted == f2.serial and g.mode == "flight":
+        if not saved and f2 is not None and (f2.hex is not None) and plugin.K.painted == f2.serial and g.mode == "flight":
             frame[:] = memoryview(screen)
             with open("/remote/cap/out/cheer.raw", "wb") as fh:
                 fh.write(frame)
             saved = True
             print("frame saved at %.1fs, colour %s, GREEN now %s" % (
-                elapsed / 1000, f2.colour, plugin.parts["view"].GREEN))
+                elapsed / 1000, f2.name, plugin.parts["view"].GREEN))
     if time.ticks_diff(time.ticks_ms(), last_report) > 5000:
         what = "loading" if g is None else g.mode
         print("%5.1fs %-8s %4.1f fps, worst frame %d ms" % (elapsed / 1000, what, frames / 5.0, worst))
@@ -70,7 +70,7 @@ while True:
     if elapsed > SECONDS * 1000:
         break
 f = plugin.K.feed
-print("feed:", None if f is None else (f.known, f.colour, f.serial, f.busy))
+print("feed:", None if f is None else ((f.hex is not None), f.name, f.serial, f.busy))
 for p in poll_frames[:40]:
     print("feed frame %5.1fs %3d ms %s" % p)
 print("CAPTURE DONE")

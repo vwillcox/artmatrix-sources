@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-FILES = ("__init__.py", "artsound.py", "config.html", "thumbnail.png")
+FILES = ("__init__.py", "artsound.py", "cheer.py", "config.html", "thumbnail.png")
 
 
 def build(plugin: Path, output: Path, tag: str | None = None) -> None:

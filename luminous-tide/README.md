@@ -4,7 +4,7 @@
 
 By [Ash Wu(hSATAC)](https://github.com/hSATAC)
 
-> This copy is [vwillcox](https://github.com/vwillcox)'s fork of hSATAC's [Luminous Tide](https://github.com/hSATAC/artmatrix-luminous-tide), with two optional additions: light shafts in the [CheerLights](#cheerlights) colour and [reef sounds](#sound) through a Tiny FX W. Everything else is hSATAC's work. The original has no licence.
+> This copy is [vwillcox](https://github.com/vwillcox)'s fork of hSATAC's [Luminous Tide](https://github.com/hSATAC/artmatrix-luminous-tide), with two optional additions: light shafts in the [CheerLights](#cheerlights) colour and [sea sounds](#sound) through a Tiny FX W. Everything else is hSATAC's work. The original has no licence.
 
 Three luminous jellyfish drift through a living reef. This MicroPython and Viper plugin runs locally on a 128 × 128 Pimoroni Art Matrix with stock firmware v1.0.0. It works offline by default. An optional JSON feed lets you shape the scene with your own data.
 
@@ -25,6 +25,7 @@ The 20-second loop shows a quiet reef swelling into a luminous tide and settling
 /lib/plugins/luminous_tide/
     __init__.py
     artsound.py
+    cheer.py
     config.html
     package.json
     thumbnail.png
@@ -48,11 +49,11 @@ Changing a setting saves the configuration and reloads the scene. Animation stat
 
 When the colour changes, the shafts swell and ease into the new one over 1.5 seconds. The colony looks up: each jellyfish pulses in turn and a soft current stirs below the surface. The light table is rebuilt six times during the change and never in between.
 
-The display reads the colour from ThingSpeak channel 1417 (`http://api.thingspeak.com/channels/1417/field/2/last.txt`) over plain HTTP, at most once a minute, only while the reef is showing and never in its first 2.5 seconds on screen. It uses the same non-blocking fetcher as the JSON feed and never has both requests in flight at once. Until a colour arrives, or if the reply is missing or not a colour, the light stays as it is. The setting is off by default.
+`cheer.py`, the CheerLights helper all of vwillcox's CheerLights plugins carry, gets the colour. On [vwillcox's firmware](https://github.com/vwillcox/artmatrix), which follows CheerLights over MQTT, the light changes the moment the colour does and the plugin makes no requests. Otherwise, or while that service is not connected, the display reads ThingSpeak channel 1417 (`http://api.thingspeak.com/channels/1417/field/2/last.txt`) over plain HTTP every 15 seconds (the floor CheerLights asks for, 30 seconds after a failed read), only while the reef is showing and never in its first 2.5 seconds on screen. A colour another CheerLights plugin read less than 15 seconds before is used at once, so a rotation of them reads no more often than that between them. It uses the same non-blocking fetcher as the JSON feed and never has both requests in flight at once. Until a colour arrives, or if the reply is missing or not a colour, the light stays as it is. The setting is off by default.
 
 ## Sound
 
-With a [Pimoroni Tiny FX W](https://shop.pimoroni.com/products/tiny-fx-w) and a speaker on the Art Matrix's Qw/ST port, the reef plays quietly: a steady reef crackle, fish popping and groupers grunting (more of them when the colony is crowded), a fish chorus that swells in every few minutes and while the colony is full, bubbles as jellyfish hatch or pulse hard, a soft wash as a wave breaks or the light changes colour, and far-off whale song every few minutes. A five-minute simulation sends about 16 short sounds a minute, never more than four in any five seconds.
+With a [Pimoroni Tiny FX W](https://shop.pimoroni.com/products/tiny-fx-w) and a speaker on the Art Matrix's Qw/ST port, the sea plays quietly, and only the sea: calm water moving all the time and waves breaking softly overhead, both a little louder at high tide; bubbles rising every 6 to 16 seconds, and as jellyfish hatch or pulse hard (those at most every 15 seconds, and never two bubbles within 3 seconds); and a soft wash as a wave breaks or the light changes colour. A ten-minute simulation sends about 11 short sounds a minute (8 bubbles, 2.5 washes), never more than three in any five seconds.
 
 **Sound** is On by default. How loud is the Art Matrix's own **Sound volume** setting on its main settings page, in [vwillcox's firmware](https://github.com/vwillcox/artmatrix). With stock firmware it plays at Medium. Without a Tiny FX nothing happens: the plugin looks for one every 15 seconds at most and sends nothing. Sound trouble never stops a frame. Setting up the Tiny FX, its program and the sounds on the SD card is described in the [Sound Box README](https://github.com/vwillcox/artmatrix-sources/blob/main/sound/README.md). `artsound.py` is the Sound Box client, copied unchanged from there.
 
@@ -135,13 +136,13 @@ With direct levels, each valid response replaces pending effects. A wave already
 
 ## Verification
 
-CI checks formatting, runs the tests, validates the manifest and cross-compiles for the RP2350. A successful run provides the five-file install ZIP for 14 days. Tags such as `v0.4.0` must match the version in `package.json`.
+CI checks formatting, runs the tests, validates the manifest and cross-compiles for the RP2350. A successful run provides the six-file install ZIP for 14 days. Tags such as `v0.4.0` must match the version in `package.json`.
 
 To check and package locally, use Python 3.14 with pytest and Ruff. The last command requires a matching build of mpy-cross.
 
 Version 0.4.0 was tested on a Pimoroni Art Matrix with a four-tide replay over USB. The Unix port of MicroPython also ran 36,000 frames with changing tides, feed interruptions and surface swaps. Local HTTP and HTTPS tests checked feed recovery. Frame rate depends on the colony and other work on the device.
 
-Version 0.5.0 has not yet run on a board. Its tests pass, it cross-compiles, and the MicroPython 1.29 Unix port ran it with stand-in firmware modules: the feed and CheerLights together, a bad colour reply, and the sound cues.
+Version 0.5.0 has not yet run on a board. Its tests pass, it cross-compiles, and the MicroPython 1.29 Unix port ran it with stand-in firmware modules: the feed and CheerLights together, a bad colour reply, and the sound cues. Version 0.6.0 has not run on a board either: its tests pass on CPython and it cross-compiles; the firmware's CheerLights service it can use was not yet on the board.
 
 ```sh
 ruff check .
@@ -150,9 +151,10 @@ python -m pytest -q
 python -m tools.package
 mpy-cross -march=armv7emsp -o /tmp/luminous_tide.mpy luminous_tide/__init__.py
 mpy-cross -march=armv7emsp -o /tmp/artsound.mpy luminous_tide/artsound.py
+mpy-cross -march=armv7emsp -o /tmp/cheer.mpy luminous_tide/cheer.py
 ```
 
-Use the MicroPython revision pinned in the [firmware build script](https://github.com/pimoroni/artmatrix/blob/v1.0.0/ci/micropython.sh). The cross-compiled file is only a compilation check. Upload the five source package files listed above.
+Use the MicroPython revision pinned in the [firmware build script](https://github.com/pimoroni/artmatrix/blob/v1.0.0/ci/micropython.sh). The cross-compiled file is only a compilation check. Upload the six source package files listed above.
 
 `tools/build.sh` builds `build/luminous_tide` with every `.py` compiled to `.mpy` by mpy-cross 1.29 (through `uvx`), plus the other files `package.json` lists, for a quicker import on the board.
 
@@ -160,6 +162,7 @@ Use the MicroPython revision pinned in the [firmware build script](https://githu
 
 | Version | What changed |
 | --- | --- |
+| v0.6.0 (this fork) | Sea sounds only: calm water, waves overhead and bubbles, with no fish or whales. The CheerLights colour comes from vwillcox's firmware the moment it changes, or from ThingSpeak every 15 seconds, shared with the other CheerLights plugins (`cheer.py`). |
 | v0.5.0 (this fork) | Optional light shafts in the CheerLights colour. Optional reef sounds through a Tiny FX W on the Qw/ST port. |
 | [v0.4.0](https://github.com/hSATAC/artmatrix-luminous-tide/tree/v0.4.0) | An optional tide changes the light, currents and hatch rate across the reef. Glowing plankton drift in ribbons at high tide. |
 | [v0.3.0](https://github.com/hSATAC/artmatrix-luminous-tide/tree/v0.3.0) | Automatic scaling for raw counts and continuous activity between polls |

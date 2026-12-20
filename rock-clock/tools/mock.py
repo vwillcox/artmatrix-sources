@@ -112,6 +112,9 @@ builtins.ptr32 = "ptr32"
 builtins.ptr8 = "ptr8"
 builtins.screen = Picture(128, 128)
 builtins.image = Picture
+# the firmware's fetch module, where cheer.py keeps the CheerLights state the plugins share.
+# No AsyncFetch here, so no network: the helper says so once and the plugin carries on.
+sys.modules.setdefault("fetch", types.ModuleType("fetch"))
 
 
 # a clock that moves only when told

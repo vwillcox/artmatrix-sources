@@ -59,8 +59,8 @@ while True:
     if f is not None and not had_feed:
         had_feed = True
         print("%5.1fs first poll frame %d ms" % (elapsed / 1000, took))
-    if f is not None and f.known and f.colour != colour:
-        colour = f.colour
+    if f is not None and (f.hex is not None) and f.name != colour:
+        colour = f.name
         print("%5.1fs colour read %s" % (elapsed / 1000, colour))
     frames += 1
     total += took

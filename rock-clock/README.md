@@ -44,9 +44,13 @@ fight, show the clock on its own or set a longer rotation time.
 | Trails | moving lines leave a fading glow |
 | Use the CheerLights colour | off (the default) or on: the time's digits take the current [CheerLights](https://cheerlights.com) colour |
 
-With the CheerLights switch on, the clock reads ThingSpeak channel 1417 over plain HTTP
-while it is on screen, at most every 30 seconds, and only while no minute or hour is
-being played out. A new colour goes on while the digits are whole: they flash into it.
+With the CheerLights switch on, the colour comes from vwillcox's [custom firmware](https://github.com/vwillcox/artmatrix)'s
+CheerLights service the moment it changes, with no requests from the clock. On stock
+firmware, or while that service isn't connected, the clock reads ThingSpeak channel 1417
+over plain HTTP while it is on screen, every 15 seconds (30 after a failed read), starting
+a read only while no minute or hour is being played out; a colour another CheerLights
+plugin read in the last 15 seconds is used at once (`rock_clock/cheer.py`, the helper these
+plugins share). A new colour goes on while the digits are whole: they flash into it.
 The rocks, ship, saucer and sparks keep their own colours. With it off the clock is
 exactly as before and never goes online.
 

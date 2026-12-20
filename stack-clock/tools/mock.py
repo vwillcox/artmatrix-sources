@@ -175,7 +175,7 @@ class AsyncFetch:
     DONE = 2
     ERROR = 3
 
-    def __init__(self, host, use_tls=True, timeout=10):
+    def __init__(self, host, use_tls=True, timeout=10, **kw):
         self.ok = self.err = None
 
     def on_complete(self, fn):

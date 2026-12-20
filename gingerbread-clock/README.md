@@ -28,10 +28,13 @@ sprinkles. No words on screen.
 | Use the CheerLights colour | Off (default) or on: the icing follows the CheerLights colour, and a new colour is scraped off and piped again |
 | Run time fast (demo) | A minute every few seconds, round each hour, to see the knife, the bag and the gingerbread man |
 
-The CheerLights colour is read from ThingSpeak channel 1417 over plain HTTP, only while the
-clock is on screen, at most every 30 seconds, and never while icing is going on, in the
-four seconds before a minute or as the clock fades in (the first read can stall a frame
-for DNS). The colour is kept when the settings are saved.
+The CheerLights colour comes from vwillcox's [custom firmware](https://github.com/vwillcox/artmatrix)'s CheerLights service the
+moment it changes, with no requests from the clock. On stock firmware, or while that service
+isn't connected, it is read from ThingSpeak channel 1417 over plain HTTP, only while the
+clock is on screen, every 15 seconds (30 after a failed read), and a read never starts while
+icing is going on, in the four seconds before a minute or as the clock fades in (the first
+read can stall a frame for DNS). A colour another CheerLights plugin read in the last 15
+seconds is used at once. The colour is kept when the settings are saved.
 
 ## How it's made
 
@@ -64,5 +67,5 @@ On flash it takes 40 kB (ten 4 kB blocks, folder included); 228 kB of heap.
 - All the art (biscuit, icing, gumdrops, sprinkles, piping bag, palette knife,
   gingerbread man) was made for this plugin in Blender from scratch; no outside assets.
 - CheerLights (cheerlights.com) is a project by Hans Scharler; the colour comes from its
-  public ThingSpeak channel. The small client here is adapted from the CheerLights Scenes
-  plugin, as are its vivid display colours.
+  public ThingSpeak channel. `cheer.py` is the CheerLights helper the CheerLights Scenes
+  plugin and the others share (copied, unchanged), and the vivid display colours are Scenes'.

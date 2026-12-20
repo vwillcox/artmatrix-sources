@@ -49,11 +49,22 @@ few seconds (or always, or never).
 
 ## Where the colour comes from
 
-CheerLights' public ThingSpeak channel, 1417, over plain HTTP (no TLS handshake to stall a
-frame): `api.thingspeak.com/channels/1417/feeds.json`. The first poll reads the last 16
-colours, for the history; after that it polls the last 4 every 15 seconds, and tells new
-ones apart by their entry id. It only polls while the plugin is on screen, and at once when it
-comes back on. Until the first reading the scenes are in warm white.
+`cheerlights/cheer.py` gets the colour; it is the helper all of these CheerLights plugins
+share (each carries a copy: `tools/sync_cheer.py` copies it out, `tests/test_cheer.py` tests
+it). On vwillcox's [custom firmware](https://github.com/vwillcox/artmatrix), which follows CheerLights over MQTT, the colour
+arrives the moment it changes. The service has only the colour now, so the first time the
+plugin shows with it connected it makes one ThingSpeak read for the 16 before it (spaced 15
+seconds from any other CheerLights plugin's read), keeping the service's colour on top if it is
+newer than ThingSpeak's latest; after that it makes no requests at all. On stock firmware, or
+while that service isn't connected, it reads CheerLights' public ThingSpeak channel, 1417,
+over plain HTTP (no TLS handshake to stall a frame): `api.thingspeak.com/channels/1417/feeds.json`.
+The first read takes the last 16 colours, for the history; after that it reads the last 4
+every 15 seconds (30 after a failed read), and tells new ones apart by their entry id. It
+only reads while the plugin is on screen, and at once when it comes back on, unless another
+CheerLights plugin read the colour less than 15 seconds before: then that colour shows at
+once, and the next read waits until it is 15 seconds old, so a rotation of these plugins
+reads no more often than that between them. A colour from the service or another plugin goes
+on top of the history. Until the first reading the scenes are in warm white.
 
 The feed's hex values are web colours, some of them dim or muddy as light (green is #008000,
 purple #800080), so the named CheerLights colours have a vivid version for the panel

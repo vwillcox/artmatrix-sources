@@ -1,16 +1,9 @@
 # Advent Calendar: the CheerLights colour, for the fairy lights and today's door, when the
-# setting asks for it. A small copy of CheerLights Scenes' client (which may not be installed):
-# ThingSpeak channel 1417 over plain HTTP, so there is no TLS handshake to stall a frame.
-# The plugin asks only while it is on screen and at most every POLL_MS. Kept in this module,
-# so the colour survives the settings page re-importing the plugin.
-import time
-
-from fetch import AsyncFetch
-
-HOST = "api.thingspeak.com"
-PATH = "/channels/1417/feeds.json?results=1"
-POLL_MS = 30000
-RETRY_MS = 60000
+# setting asks for it. cheer.py, the helper every CheerLights plugin carries, gets it: from the
+# custom firmware's CheerLights service the moment it changes, or else from ThingSpeak channel
+# 1417 over plain HTTP every 15 s while the plugin is on screen. Kept in this module, so the
+# colour survives the settings page re-importing the plugin.
+CHEER = __import__(__name__.rsplit("/", 1)[0] + "/cheer")
 
 # how each colour shows on the panel: the feed's own hex values are web colours, dim or muddy
 # as light, so known names get a vivid version; anything else is the hex at full brightness
@@ -46,71 +39,30 @@ def vivid(name, hexrgb):
 
 class Feed:
     def __init__(self):
-        self.api = None
-        self.busy = False
-        self.asked = None  # ticks of the last poll started
+        self.cheer = CHEER.Cheer("advent_calendar")
+        self.calm = False  # a natural pause: a read may start
+        self.seen = 0  # cheer's serial last looked at
         self.rgb = None  # the colour, once read
         self.name = ""
         self.serial = 0  # goes up when the colour changes
 
-    def due(self):
-        if self.busy:
-            return False
-        if self.asked is None:
-            return True
-        wait = POLL_MS if self.rgb is not None else RETRY_MS
-        return time.ticks_diff(time.ticks_ms(), self.asked) >= wait
-
     def ask(self):
-        # starts a poll. The first one can stall for a moment (the name lookup), so the
-        # plugin calls this only at a natural pause
-        if not self.due():
-            return
-        self.asked = time.ticks_ms()
-        try:
-            if self.api is None:
-                self.api = AsyncFetch(HOST, use_tls=False, timeout=10)
-                self.api.on_complete(self._done)
-                self.api.on_error(self._failed)
-            self.api.fetch(PATH, interval=0)
-            self.busy = True
-        except Exception as e:
-            print("advent_calendar: cheerlights poll failed:", repr(e))
-            try:
-                self.api.reset()
-            except Exception:
-                pass
-            self.busy = False
+        # a read may start at the next update(). The first one can stall for a moment (the
+        # name lookup), so the plugin calls this only at a natural pause
+        self.calm = True
 
     def update(self):
-        # moves a poll on, if one is running: call every frame, it's cheap
-        if not self.busy:
-            return
-        try:
-            status = self.api.update()
-        except Exception as e:
-            print("advent_calendar: cheerlights poll failed:", repr(e))
-            self.busy = False
-            return
-        if status == AsyncFetch.DONE or status == AsyncFetch.ERROR:
-            self.busy = False
-
-    def _failed(self, fetch):
-        print("advent_calendar: cheerlights HTTP", fetch.http_status)
-        return True  # handled, don't raise
-
-    def _done(self, fetch):
-        try:
-            f = fetch.to_json()["feeds"][-1]
-        except Exception as e:
-            print("advent_calendar: unreadable cheerlights reply:", repr(e))
-            return
-        name = (f.get("field1") or "").strip().lower()
-        rgb = vivid(name, f.get("field2") or "")
-        if rgb is not None and rgb != self.rgb:
-            self.rgb = rgb
-            self.name = name
-            self.serial += 1
+        # call every frame the plugin is on screen: cheap unless there's news
+        c = self.cheer
+        c.update(self.calm)
+        self.calm = False
+        if c.serial != self.seen:
+            self.seen = c.serial
+            rgb = vivid(c.name, c.hex)
+            if rgb is not None and rgb != self.rgb:
+                self.rgb = rgb
+                self.name = c.name or ""
+                self.serial += 1
 
 
 FEED = None

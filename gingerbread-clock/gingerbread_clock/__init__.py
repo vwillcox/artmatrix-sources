@@ -12,9 +12,10 @@
 # and draws only what moves on top. Icing is put on by stamping a bead sprite along each
 # digit's strokes (the piping font below), straight into face, a few beads a frame.
 #
-# Settings: 12/24 hour, icing colour, the CheerLights colour (polled over plain HTTP only
-# while the clock is on screen, at most every 30 s, and only when nothing is being piped)
-# and a demo that runs time fast.
+# Settings: 12/24 hour, icing colour, the CheerLights colour (from the custom firmware's
+# CheerLights service as it changes, or else polled over plain HTTP only while the clock is
+# on screen, every 15 s, and only when nothing is being piped: see cheer.py) and a demo
+# that runs time fast.
 import gc
 import json
 import random
@@ -437,74 +438,13 @@ VIVID = {
     "white": None, "warmwhite": (255, 190, 110), "oldlace": (255, 190, 110), "purple": (150, 0, 255),
     "magenta": (255, 0, 200), "yellow": (255, 220, 0), "orange": (255, 100, 0), "pink": (255, 80, 150),
 }
-POLL_MS = 30000
-RETRY_MS = 60000
-
-
-class Feed:
-    # the latest colour from ThingSpeak channel 1417 over plain HTTP (no TLS handshake to
-    # stall a frame); copied in small from the CheerLights Scenes plugin
-    def __init__(self):
-        from fetch import AsyncFetch
-
-        self.AsyncFetch = AsyncFetch
-        self.api = AsyncFetch("api.thingspeak.com", use_tls=False, timeout=10)
-        self.api.on_complete(self._done)
-        self.api.on_error(self._failed)
-        self.busy = False
-        self.next_at = None
-        self.colour = None
-        self.known = False  # a colour has been read
-        self.serial = 0
-
-    def due(self):
-        return self.next_at is None or time.ticks_diff(time.ticks_ms(), self.next_at) >= 0
-
-    def update(self):
-        t = time.ticks_ms()
-        if not self.busy:
-            if not self.due():
-                return
-            try:
-                self.api.fetch("/channels/1417/feeds.json?results=1", interval=0)
-            except Exception:  # noqa: BLE001
-                self.api.reset()
-                self.next_at = time.ticks_add(t, RETRY_MS)
-                return
-            self.busy = True
-        try:
-            status = self.api.update()
-        except Exception as e:  # noqa: BLE001
-            print(NAME + ": cheerlights poll failed:", repr(e))
-            self.busy = False
-            self.next_at = time.ticks_add(t, RETRY_MS)
-            return
-        if status == self.AsyncFetch.DONE or status == self.AsyncFetch.ERROR:
-            self.busy = False
-
-    def _failed(self, fetch):
-        self.next_at = time.ticks_add(time.ticks_ms(), RETRY_MS)
-        return True
-
-    def _done(self, fetch):
-        self.next_at = time.ticks_add(time.ticks_ms(), POLL_MS)
-        try:
-            feeds = fetch.to_json()["feeds"]
-            name = (feeds[-1].get("field1") or "").strip().lower()
-        except Exception:  # noqa: BLE001
-            return
-        if name not in VIVID:
-            return
-        rgb = VIVID[name]
-        if not self.known or rgb != self.colour:
-            self.colour = rgb
-            self.known = True
-            self.serial += 1
 
 
 def wanted_colour():
-    if cheer and K.feed is not None and K.feed.known:
-        return K.feed.colour
+    # the CheerLights colour once it's known (white is the plain white icing), else the setting
+    f = K.feed
+    if cheer and f is not None and f.name in VIVID:
+        return VIVID[f.name]
     return TINTS[icing]
 
 
@@ -696,21 +636,19 @@ def run():
 
 
 def poll(left):
-    # the feed is read only while the clock is on screen, never while icing is going on,
-    # not in the seconds before a minute (the first read can stall for DNS), and not while
-    # the clock fades in (main.py's fades want frames under 25 ms)
+    # cheer.py reads the colour while the clock is on screen; a read is started only when no
+    # icing is going on, not in the seconds before a minute (the first read can stall for
+    # DNS), and not while the clock fades in (main.py's fades want frames under 25 ms)
+    global cheer
     f = K.feed
-    quiet = event is None and (demo or left > 4000) and time.ticks_diff(T, on_at) > 2500
     if f is None:
-        if not quiet:
-            return
         try:
-            f = K.feed = Feed()
+            f = K.feed = __import__(HERE + "/cheer").Cheer(NAME)
         except Exception as e:  # noqa: BLE001
             print(NAME + ": no cheerlights:", repr(e))
+            cheer = False
             return
-    if f.busy or (quiet and f.due()):
-        f.update()
+    f.update(event is None and (demo or left > 4000) and time.ticks_diff(T, on_at) > 2500)
 
 
 # --- the settings page --------------------------------------------------------------------

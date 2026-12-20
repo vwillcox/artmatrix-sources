@@ -29,16 +29,11 @@ mock.SETTINGS["cheer"] = "on"
 
 
 class Feed:
-    # stands in for the plugin's CheerLights feed: a colour, no network
-    busy = False
-    known = True
-    colour = None
+    # stands in for the plugin's CheerLights helper (cheer.Cheer): a colour, no network
+    name = None
     serial = 0
 
-    def due(self):
-        return False
-
-    def update(self):
+    def update(self, quiet=True):
         pass
 
 
@@ -58,7 +53,7 @@ pending = [(-99 if t == 0 else t, name) for t, name in COLOURS]
 
 def set_colours(t):
     while pending and pending[0][0] <= t:
-        keep.feed.colour = VIVID[pending.pop(0)[1]]
+        keep.feed.name = pending.pop(0)[1]
         keep.feed.serial += 1
 
 

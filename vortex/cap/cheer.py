@@ -60,11 +60,11 @@ while True:
     state = "ladder" if plugin.ladder_t >= 0 else G.STATE_NAMES[g.state]
     if before or (f is not None and f.busy) or (f0 is None and f is not None):
         polls.append((elapsed, took, state))
-    if f is not None and f.known and not shot and g.state == G.PLAY:
+    if f is not None and (f.hex is not None) and not shot and g.state == G.PLAY:
         with open("/remote/cap/out/cheer_00.raw", "wb") as fh:
             fh.write(memoryview(screen))
         shot = True
-        print("%5.1fs colour %s, pair %s, screenshot saved" % (elapsed / 1000, f.colour, plugin.pair))
+        print("%5.1fs colour %s, pair %s, screenshot saved" % (elapsed / 1000, f.name, plugin.pair))
     frames += 1
     total += took
     worst = max(worst, took)
@@ -76,7 +76,7 @@ while True:
     if time.ticks_diff(time.ticks_ms(), last_report) > 5000:
         print("%5.1fs L%d %-6s mean %d ms, worst %d ms, feed %s" % (
             elapsed / 1000, g.level, state, total // max(1, frames), worst,
-            "none" if f is None else ("busy" if f.busy else ("known" if f.known else "waiting"))))
+            "none" if f is None else ("busy" if f.busy else ("known" if (f.hex is not None) else "waiting"))))
         frames = total = worst = 0
         last_report = time.ticks_ms()
     if elapsed > SECONDS * 1000:
@@ -85,5 +85,5 @@ print("overall mean %.1f ms over %d frames" % (all_total / all_frames, all_frame
 print("poll frames (s, ms, state):", ["%.1f %d %s" % (e / 1000, t, s) for e, t, s in polls])
 print("worst frames (ms, s, state):", ["%d %.1f %s" % (t, e / 1000, s) for t, e, s in worst_all])
 f = plugin.K.feed
-print("feed:", None if f is None else (f.known, f.colour), "free %d kB" % (gc.mem_free() // 1024))
+print("feed:", None if f is None else ((f.hex is not None), f.name), "free %d kB" % (gc.mem_free() // 1024))
 print("CAPTURE DONE")

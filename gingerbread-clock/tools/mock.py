@@ -4,9 +4,11 @@ the ticks clock and the real-time clock, timezones (UTC), plugin_config, micropy
 and a pretend CheerLights feed (fetch.AsyncFetch) that answers with COLOURS in turn.
 """
 import builtins
+import importlib.abc
 import importlib.util
 import io
 import json
+import os
 import sys
 import time as _time
 import types
@@ -122,7 +124,7 @@ fetch = types.ModuleType("fetch")
 class AsyncFetch:
     IDLE, BUSY, DONE, ERROR = 0, 1, 2, 3
 
-    def __init__(self, host, use_tls=True, timeout=10):
+    def __init__(self, host, use_tls=True, timeout=10, **kw):
         self.state = self.IDLE
 
     def on_complete(self, f):
@@ -157,9 +159,21 @@ fetch.AsyncFetch = AsyncFetch
 sys.modules["fetch"] = fetch
 
 
+class PathFinder(importlib.abc.MetaPathFinder):
+    # the board imports a plugin's modules by path: __import__(HERE + "/cheer")
+    def find_spec(self, fullname, path, target=None):
+        if fullname.startswith("/") and os.path.exists(fullname + ".py"):
+            return importlib.util.spec_from_file_location(fullname, fullname + ".py")
+        return None
+
+
+sys.meta_path.insert(0, PathFinder())
+
+
 def load_plugin(folder):
-    # imported as the board does, by its folder's path, so __name__ + "/art.bin" works
-    name = str(folder)
+    # imported as the board does, by its folder's path, so __name__ + "/art.bin" works (and
+    # __name__ + "/cheer" imports: no ".." in it, which Python would read as packages)
+    name = os.path.abspath(str(folder))
     spec = importlib.util.spec_from_file_location(name, name + "/__init__.py", submodule_search_locations=[name])
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod

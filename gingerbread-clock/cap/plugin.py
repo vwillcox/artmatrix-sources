@@ -101,7 +101,7 @@ report("icing", busy)
 worst.sort()
 print("worst:", ", ".join("%.1f@%d %s" % (w_[0] / 1000, w_[1], w_[2]) for w_ in reversed(worst)))
 f = plugin.K.feed
-print("feed:", None if f is None else (f.known, f.colour, f.serial), "face:", plugin.face_text, "demo minute", plugin.demo_m)
+print("feed:", None if f is None else ((f.hex is not None), f.name, f.serial), "face:", plugin.face_text, "demo minute", plugin.demo_m)
 for i, ms in enumerate(SHOTS[:k]):
     with open("/remote/cap/out/f%05d.raw" % ms, "wb") as fh:
         fh.write(shots[i])

@@ -39,7 +39,7 @@ each recent game rises, with the best marked.
 The settings page also lists past games. They are saved to `/sd/vortex/games.json` when
 there is an SD card, otherwise beside the plugin.
 
-With CheerLights on, the colour is read from ThingSpeak channel 1417 over plain HTTP, only while Vortex is on screen and at most every 30 seconds. A read only starts in the dive between tubes or on the scoreboard after a game, so a new colour shows on the next tube.
+With CheerLights on, the colour comes from vwillcox's [custom firmware](https://github.com/vwillcox/artmatrix)'s CheerLights service the moment it changes, with no requests from the plugin. On stock firmware, or while that service isn't connected, it is read from ThingSpeak channel 1417 over plain HTTP, only while Vortex is on screen, every 15 seconds (30 after a failed read); a read only starts in the dive between tubes or on the scoreboard after a game, so a new colour shows on the next tube. A colour another CheerLights plugin read in the last 15 seconds is used at once. `vortex/cheer.py` is the CheerLights helper all these plugins share.
 
 ## Installing
 

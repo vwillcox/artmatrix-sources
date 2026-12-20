@@ -1,7 +1,7 @@
 {
   "name": "Rock Clock",
-  "version": "0.2.0",
-  "hash": "054d733ee94a",
+  "version": "0.3.0",
+  "hash": "ef7f0cf4d999",
   "description": "A clock kept by a little ship in a vector rock-blasting game: it shoots each minute's digit apart as the minute turns, and fights a saucer for every hour",
   "author": "Vincent Willcox",
   "category": "Information",
@@ -14,6 +14,10 @@
     [
       "plugins/rock_clock/art.py",
       "art.py"
+    ],
+    [
+      "plugins/rock_clock/cheer.py",
+      "cheer.py"
     ],
     [
       "plugins/rock_clock/config.html",

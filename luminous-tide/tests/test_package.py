@@ -24,6 +24,7 @@ def test_package_includes_only_install_files(tmp_path):
         assert set(archive.namelist()) == {
             "luminous_tide/__init__.py",
             "luminous_tide/artsound.py",
+            "luminous_tide/cheer.py",
             "luminous_tide/config.html",
             "luminous_tide/thumbnail.png",
             "luminous_tide/package.json",

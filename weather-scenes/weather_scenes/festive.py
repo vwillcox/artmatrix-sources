@@ -14,7 +14,6 @@
 # which anyone can change (cheerlights.com). see "the CheerLights colour" below
 import math
 import micropython
-import time
 from array import array
 from random import getrandbits, randint, uniform
 
@@ -247,12 +246,12 @@ def paint(rgb):
 
 # --- the CheerLights colour, for the christmas lights ---
 
-# read from ThingSpeak channel 1417 over plain HTTP (no TLS handshake to stall a frame),
-# only while the christmas lights are on screen, at most every POLL_MS, and only started
-# in a quiet frame, as __init__ judges it: the first read looks the name up, which can
-# stall a frame by a few hundred ms. this module stays imported when the settings page
-# reloads __init__, so the colour and the connection outlast a save. the same approach
-# as the Gingerbread Clock and CheerLights Scenes plugins
+# cheer.py gets it: from the custom firmware's CheerLights service the moment it changes,
+# or else from ThingSpeak channel 1417 over plain HTTP every 15 s, only while the christmas
+# lights are on screen, and a read only started in a quiet frame, as __init__ judges it: the
+# first read looks the name up, which can stall a frame by a few hundred ms. this module
+# stays imported when the settings page reloads __init__, so the colour and the connection
+# outlast a save. the same helper as the other CheerLights plugins
 
 # how each colour shows on the panel: the feed's own hex values are web colours, dim or
 # muddy as light (green is #008000). at most 252, so the brightest twinkle stays in its byte
@@ -262,70 +261,15 @@ VIVID = {
     "purple": (150, 0, 252), "magenta": (252, 0, 198), "yellow": (252, 218, 0),
     "orange": (252, 100, 0), "pink": (252, 80, 150),
 }
-POLL_MS = 30000
-RETRY_MS = 60000
 
 # __init__ sets this from the setting each time it's imported
 cheer = False
 
-
-class Feed:
-    def __init__(self):
-        from fetch import AsyncFetch
-
-        self.AsyncFetch = AsyncFetch
-        self.api = AsyncFetch("api.thingspeak.com", use_tls=False, timeout=10)
-        self.api.on_complete(self._done)
-        self.api.on_error(self._failed)
-        self.busy = False
-        self.next_at = None
-        self.colour = None  # rgb, once a colour has been read
-
-    def due(self):
-        return self.next_at is None or time.ticks_diff(time.ticks_ms(), self.next_at) >= 0
-
-    def update(self):
-        now = time.ticks_ms()
-        if not self.busy:
-            if not self.due():
-                return
-            try:
-                self.api.fetch("/channels/1417/feeds.json?results=1", interval=0)
-            except Exception:  # noqa: BLE001
-                self.api.reset()
-                self.next_at = time.ticks_add(now, RETRY_MS)
-                return
-            self.busy = True
-        try:
-            status = self.api.update()
-        except Exception as e:  # noqa: BLE001
-            print("weather scenes: cheerlights poll failed:", repr(e))
-            self.busy = False
-            self.next_at = time.ticks_add(now, RETRY_MS)
-            return
-        if status == self.AsyncFetch.DONE or status == self.AsyncFetch.ERROR:
-            self.busy = False
-
-    def _failed(self, fetch):
-        print("weather scenes: cheerlights HTTP", fetch.http_status)
-        self.next_at = time.ticks_add(time.ticks_ms(), RETRY_MS)
-        return True  # handled, don't raise
-
-    def _done(self, fetch):
-        self.next_at = time.ticks_add(time.ticks_ms(), POLL_MS)
-        try:
-            name = (fetch.to_json()["feeds"][-1].get("field1") or "").strip().lower()
-        except Exception:  # noqa: BLE001
-            return
-        if name in VIVID:
-            self.colour = VIVID[name]
-
-
-feed = None
+feed = None  # a cheer.Cheer once the lights are first on screen; False if it can't be had
 
 
 # __init__ calls this each frame the christmas lights are on screen, with the setting on.
-# quiet says nothing heavy is going on: a new poll starts only then, and only if the land
+# quiet says nothing heavy is going on: a new read starts only then, and only if the land
 # wasn't redrawn this frame. one under way is stepped on regardless, a little a frame
 calm = None
 
@@ -335,15 +279,13 @@ def poll(quiet):
     quiet = quiet and scenery.drawn == calm
     calm = scenery.drawn
     if feed is None:
-        if not quiet:
-            return
         try:
-            feed = Feed()
+            feed = __import__(HERE + "/cheer").Cheer("weather scenes")
         except Exception as e:  # noqa: BLE001
             print("weather scenes: no cheerlights:", repr(e))
-            return
-    if feed.busy or (quiet and feed.due()):
-        feed.update()
+            feed = False
+    if feed:
+        feed.update(quiet)
 
 
 # --- what's drawn onto the land ---
@@ -513,7 +455,7 @@ def front(w, t):  # noqa: ARG001
             hang()
             painted = None
         # with the setting off, or no colour read yet, they keep the mix hang() gave them
-        colour = feed.colour if cheer and feed is not None else None
+        colour = VIVID.get(feed.name) if cheer and feed else None
         if colour != painted:
             painted = colour
             paint(colour)

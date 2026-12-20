@@ -62,7 +62,7 @@ while True:
         continue
     if CHEER and plugin.K.feed is not None and plugin.K.feed.serial != seen:
         seen = plugin.K.feed.serial
-        print("%5.1fs colour %s, that frame %d ms" % (elapsed / 1000, plugin.K.feed.colour, took))
+        print("%5.1fs colour %s, that frame %d ms" % (elapsed / 1000, plugin.K.feed.name, took))
     elif CHEER and took > 40:
         print("%5.1fs slow frame %d ms, feed busy %s" % (elapsed / 1000, took, plugin.K.feed is not None and plugin.K.feed.busy))
     frames += 1

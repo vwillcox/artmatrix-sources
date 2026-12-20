@@ -24,7 +24,7 @@ fills a block every four seconds.
 - **Topping out:** if the stack ever reaches the top, it greys from the bottom up and
   breaks apart, and the game starts again.
 
-With the CheerLights colour switched on, the digits and colon are built in shades of it (the game keeps its own colours). The colour is read from ThingSpeak channel 1417 over plain HTTP, at most every 30 seconds and only while the clock is on screen and nothing is being built or cleared; a new colour rebuilds the whole time in it. Until the first colour arrives the time uses the usual colours.
+With the CheerLights colour switched on, the digits and colon are built in shades of it (the game keeps its own colours). The colour comes from vwillcox's [custom firmware](https://github.com/vwillcox/artmatrix)'s CheerLights service the moment it changes, with no requests from the clock; on stock firmware, or while that service isn't connected, it is read from ThingSpeak channel 1417 over plain HTTP every 15 seconds (30 after a failed read), only while the clock is on screen, a read starting only while nothing is being built or cleared. A colour another CheerLights plugin read in the last 15 seconds is used at once (`stack_clock/cheer.py`, the helper these plugins share). A new colour rebuilds the whole time in it, at the next quiet moment. Until the first colour arrives the time uses the usual colours.
 
 The time rains in afresh each time the clock comes round in the rotation. Before the
 board has the time it shows dashes. The minute only plays out while the clock is on

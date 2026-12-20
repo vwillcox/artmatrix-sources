@@ -39,6 +39,9 @@ open, but show their numbers instead of films.
 - Everything here was made for this plugin, in Blender 5.3 from plain shapes, apart from:
 - `tools/kit.py` (the Blender toy box), `tools/pack.py`'s glow and the `.clip` format, from the
   Santa Tracker plugin (same author, MIT).
-- `advent_calendar/feed.py` is a small copy of CheerLights Scenes' client for the CheerLights
-  colour (ThingSpeak channel 1417; cheerlights.com), and `font.py` its 5 x 7 pixel font.
+- `advent_calendar/feed.py` turns the CheerLights colour (cheerlights.com) into the lights'
+  colour; `cheer.py`, the helper the CheerLights plugins share, gets it: from vwillcox's [custom firmware](https://github.com/vwillcox/artmatrix)'s
+  CheerLights service the moment it changes, or else from ThingSpeak channel 1417 every 15
+  seconds while the calendar is on screen, a colour another CheerLights plugin read in the last
+  15 seconds used at once. `font.py` is its 5 x 7 pixel font.
 - No third-party images, fonts or models are used.
