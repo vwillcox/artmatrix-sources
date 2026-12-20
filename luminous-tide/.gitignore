@@ -1,0 +1,11 @@
+.DS_Store
+.venv*/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.mpy
+*.pyc
+config.json
+.env
+.env.*
+/luminous_tide.zip

@@ -1,0 +1,5 @@
+target-version = "py314"
+builtins = ["ptr8", "ptr32", "screen"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "ASYNC", "RUF"]

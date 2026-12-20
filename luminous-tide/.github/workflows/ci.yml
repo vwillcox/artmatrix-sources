@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Test and package Luminous Tide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install test tools
+        run: python -m pip install pytest==9.2.0 ruff==0.17.7
+      - name: Check style and formatting
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Test the simulation and archive
+        run: python -m pytest -q
+      - name: Check the manifest and create the install ZIP
+        run: python -m tools.package
+
+      # Use the compiler revision pinned by Art Matrix firmware v1.0.0.
+      - name: Get Pimoroni MicroPython
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: pimoroni/micropython
+          ref: f5a71a6f4b3e3b3527dafd31c2c1654b95e6f0f4
+          path: .micropython
+          persist-credentials: false
+      - name: Cross-compile the plugin for the RP2350
+        run: |
+          make -C .micropython/mpy-cross -j2
+          .micropython/mpy-cross/build/mpy-cross -march=armv7emsp -o "$RUNNER_TEMP/luminous_tide.mpy" luminous_tide/__init__.py
+      - name: Upload the install ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: luminous_tide.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
