@@ -9,3 +9,4 @@ config.json
 .env
 .env.*
 /luminous_tide.zip
+/build/

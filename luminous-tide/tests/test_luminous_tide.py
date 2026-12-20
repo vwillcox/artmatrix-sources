@@ -26,7 +26,7 @@ class Surface(list):
         super().__setitem__(index, value & 0xFFFFFFFF)
 
 
-def load_scene(monkeypatch, **settings):
+def load_scene(monkeypatch, cues=None, **settings):
     clock = SimpleNamespace(ms=PERIOD - 30)
 
     class Fetch:
@@ -55,6 +55,10 @@ def load_scene(monkeypatch, **settings):
         def to_json(self):
             return json.loads(self.reply)
 
+        @property
+        def body(self):
+            return memoryview(self.reply.encode())
+
         def reset(self):
             self.reply = None
 
@@ -63,6 +67,8 @@ def load_scene(monkeypatch, **settings):
         "fetch": {"AsyncFetch": Fetch, "HTTPException": ConnectionError},
         "time": {
             "ticks_ms": lambda: clock.ms % PERIOD,
+            "ticks_us": lambda: clock.ms * 1000 % PERIOD,
+            "ticks_add": lambda a, b: (a + b) % PERIOD,
             "ticks_diff": lambda a, b: (a - b + PERIOD // 2) % PERIOD - PERIOD // 2,
         },
         "random": {"getrandbits": random.Random(17).getrandbits},
@@ -70,6 +76,7 @@ def load_scene(monkeypatch, **settings):
         "plugin_config": {"plugin_config": lambda _, defaults: defaults | settings},
     }
     ns = {
+        "__name__": "luminous_tide",
         "screen": Surface(),
         "memoryview": lambda surface: surface,
         "ptr32": lambda x: x,
@@ -81,6 +88,15 @@ def load_scene(monkeypatch, **settings):
             shim = ModuleType(name)
             vars(shim).update(attrs)
             patch.setitem(sys.modules, name, shim)
+        # A fresh artsound on the fake clock. Without a log it finds no Tiny FX.
+        sound = ModuleType("luminous_tide/artsound")
+        artsound = (PLUGIN / "artsound.py").read_text()
+        exec(compile(artsound, "artsound", "exec"), vars(sound))
+        if cues is not None:
+            sound.log = lambda kind, body: cues.append(
+                (clock.ms, chr(kind), bytes(body).decode())
+            )
+        patch.setitem(sys.modules, "luminous_tide/artsound", sound)
         exec(compile(source, "luminous_tide", "exec"), ns)
     return ns, clock
 
@@ -586,3 +602,282 @@ def test_reef_lookup_preserves_open_water_depth_and_opaque_coral(tide):
     for i, rock in enumerate(rocks):
         x, y = i % 128, i // 128
         assert lookup[i] == (rock or min(127, y + abs(x - 58) // 4) * 16)
+
+
+THINGSPEAK = ("api.thingspeak.com", 80, False, "/channels/1417/field/2/last.txt")
+
+
+def frames(scene, clock, count):
+    # Animate and listen without drawing. The sound clock follows the frames.
+    for _ in range(count):
+        clock.ms = (clock.ms + 50) % PERIOD
+        scene["advance"]()
+        if scene["snd"] is not None:
+            scene["hear"]()
+        scene["frame"] += 1
+
+
+@pytest.mark.parametrize(
+    ("reply", "colour"),
+    [
+        (b"#FF0000", 0xFF0000),
+        (b"#ff0000\n", 0xFF0000),
+        (b" #008000\r\n", 0x00FF00),
+        (b"#800080", 0x9600FF),
+        (b"#123456", 0x359AFF),
+    ],
+)
+def test_cheerlights_reply_becomes_a_bright_light_colour(tide, reply, colour):
+    scene, _ = tide
+    assert scene["cheer_colour"](memoryview(reply)) == colour
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        *(b"", b"red", b"#12345", b"#1234567", b"#GG0000", b"#-12345", b"#ff_000"),
+        *(b"#000000", b"#0a0a0a", b"\xff\xfe#ff0000", b"<html>#ff0000</html>"),
+    ],
+)
+def test_cheerlights_rejects_anything_but_a_visible_hex_colour(tide, reply):
+    scene, _ = tide
+    with pytest.raises(ValueError):
+        scene["cheer_colour"](reply)
+
+
+def test_cheerlights_is_off_by_default(tide):
+    scene, clock = tide
+    water = list(scene["WATER"])
+    for _ in range(60):
+        step(scene, clock)
+    assert scene["cheer_client"] is None and scene["STILL_WATER"] is None
+    assert not clock.http.calls
+    assert list(scene["WATER"]) == water
+
+
+def test_cheerlights_waits_for_the_screen_then_reads_once_a_minute(monkeypatch):
+    scene, clock = load_scene(monkeypatch, cheerlights=True)
+    clock.http.responses.extend(["#FF0000", "#ff0000"])
+    start = PERIOD - 30_000
+    scene["frame"] = 49
+    scene["cheer_poll"](start)
+    assert not clock.http.calls
+    scene["frame"] = 50
+    scene["cheer_poll"](start)
+    assert clock.http.calls == [THINGSPEAK]
+    assert scene["cheer_next"] == 0xFF0000
+    scene["advance"]()
+    assert scene["cheer_rgb"] == 0xFF0000 and scene["cheer_ease"] == 50
+    scene["cheer_poll"]((start + 59_999) % PERIOD)
+    assert len(clock.http.calls) == 1
+    scene["cheer_poll"]((start + 60_000) % PERIOD)
+    assert len(clock.http.calls) == 2
+    assert scene["cheer_next"] is None  # the same colour changes nothing
+
+
+def test_light_shafts_ease_into_the_colour_and_the_jellies_keep_theirs(monkeypatch):
+    scene, clock = load_scene(monkeypatch, cheerlights=True)
+    water, ink = list(scene["WATER"]), list(scene["PARTICLE_INK"])
+    rebuilds = []
+    rebuild = scene["light_water"]
+    scene["light_water"] = lambda *args: rebuilds.append(args[2:]) or rebuild(*args)
+    scene["cheer_seen"](0xFF0000)
+    frames(scene, clock, 40)
+    assert scene["cheer_ease"] is None
+    # A few rebuilds that swell on the way, then the colour itself.
+    assert len(rebuilds) == scene["CHEER_STEPS"]
+    middle = (scene["OWN_LIGHT"][0] + rebuilds[-1][0]) / 2
+    assert rebuilds[2][0] > 1.3 * middle
+    assert rebuilds[-1] == scene["cheer_light"](0xFF0000)
+    lit = scene["WATER"][15]  # the surface in a full shaft
+    assert (lit & 255) > 150 and (lit & 255) > (lit >> 8) & 255
+    assert (water[15] & 255) < 40
+    for depth in range(128):
+        # Between the shafts and in the deep the water is as it was.
+        assert scene["WATER"][depth * 16] == water[depth * 16]
+    assert list(scene["WATER"][127 * 16 :]) == water[127 * 16 :]
+    assert list(scene["PARTICLE_INK"]) == ink
+    assert all(c >> 24 == 255 for c in scene["WATER"])
+
+
+def test_own_light_rebuilds_the_original_water(monkeypatch):
+    scene, _ = load_scene(monkeypatch, cheerlights=True)
+    lut = scene["words"](128 * 16)
+    scene["light_water"](lut, scene["STILL_WATER"], *scene["OWN_LIGHT"])
+    for a, b in zip(lut, scene["BASE_WATER"], strict=True):
+        assert all(abs(((a >> s) & 255) - ((b >> s) & 255)) <= 1 for s in (0, 8, 16))
+
+
+def test_new_colour_eases_from_wherever_the_light_is(monkeypatch):
+    scene, clock = load_scene(monkeypatch, cheerlights=True)
+    scene["cheer_seen"](0xFF0000)
+    frames(scene, clock, 16)
+    halfway = scene["cheer_now"]
+    assert halfway not in (scene["OWN_LIGHT"], scene["cheer_light"](0xFF0000))
+    scene["cheer_seen"](0x00FF00)
+    frames(scene, clock, 1)
+    assert scene["cheer_from"] == halfway
+    frames(scene, clock, 40)
+    assert scene["cheer_now"] == scene["cheer_light"](0x00FF00)
+    scene["cheer_seen"](0xFF0000)
+    scene["cheer_seen"](0x00FF00)  # changed back before it showed
+    frames(scene, clock, 1)
+    assert scene["cheer_ease"] is None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        OSError("timeout"),
+        ConnectionError("HTTP 404"),
+        "",
+        "red",
+        "<html>",
+        "#00000",
+        "#000000",
+        "#" + "f" * 64,
+    ],
+)
+def test_bad_or_missing_colour_keeps_the_light(monkeypatch, capsys, failure):
+    scene, clock = load_scene(monkeypatch, cheerlights=True)
+    water = list(scene["WATER"])
+    clock.http.responses.extend([failure, "#00FF00", "garbage"])
+    scene["frame"] = 50
+    scene["cheer_poll"](0)
+    frames(scene, clock, 40)
+    assert scene["cheer_rgb"] is None and list(scene["WATER"]) == water
+    assert not scene["cheer_fetching"]
+    scene["cheer_poll"](59_999)
+    assert len(clock.http.calls) == 1
+    scene["cheer_poll"](60_000)
+    frames(scene, clock, 40)
+    assert scene["cheer_rgb"] == 0x00FF00
+    shafts = list(scene["WATER"])
+    scene["cheer_poll"](120_000)
+    frames(scene, clock, 40)
+    assert scene["cheer_rgb"] == 0x00FF00 and list(scene["WATER"]) == shafts
+    assert capsys.readouterr().out.count("keeping its light") == 2
+
+
+def test_stalled_colour_request_expires_and_waits_a_minute(monkeypatch):
+    scene, clock = load_scene(monkeypatch, cheerlights=True)
+    clock.http.responses.extend([None, None])
+    scene["frame"] = 50
+    scene["cheer_poll"](0)
+    scene["cheer_poll"](4000)
+    assert scene["cheer_fetching"]
+    scene["cheer_poll"](8000)
+    assert not scene["cheer_fetching"] and not clock.http.responses
+    scene["cheer_poll"](30_000)
+    assert len(clock.http.calls) == 1
+
+
+def test_feed_and_cheerlights_never_overlap(monkeypatch):
+    scene, clock = load_scene(
+        monkeypatch, data_url="http://lamp.local/tide", poll_seconds=1, cheerlights=True
+    )
+    http = clock.http
+    replies = {"lamp.local": '{"counts":{"cyan":30}}', "api.thingspeak.com": "#FFA500"}
+    waits = {}
+
+    def update(self):
+        # Each request takes a few frames, the colour longer than the feed.
+        host = self.server[0]
+        waits[host] = waits.get(host, 4 if host == "lamp.local" else 7) - 1
+        if waits[host] > 0:
+            return self.FETCHING
+        del waits[host]
+        self.reply = replies[host]
+        return self.DONE
+
+    http.update = update
+    for _ in range(75):
+        step(scene, clock)
+        assert not (scene["fetching"] and scene["cheer_fetching"])
+    hosts = [call[0] for call in http.calls]
+    assert hosts.count("api.thingspeak.com") == 1 and hosts.count("lamp.local") >= 3
+    assert scene["cheer_rgb"] == 0xFF6400 and scene["next_random"] is None
+    assert all(c >> 24 == 255 for c in scene["screen"])
+
+
+def test_sound_setting_off_makes_no_sound_object(monkeypatch):
+    cues = []
+    scene, clock = load_scene(monkeypatch, cues=cues, sound="off")
+    assert scene["sound_level"] == "off" and scene["snd"] is None
+    for _ in range(5):
+        step(scene, clock)
+    assert not cues and all(c >> 24 == 255 for c in scene["screen"])
+
+
+@pytest.mark.parametrize("saved", ["on", "quiet", "loud", ""])
+def test_sound_is_on_unless_switched_off(monkeypatch, saved):
+    scene, _ = load_scene(monkeypatch, sound=saved)
+    assert scene["sound_level"] == "on" and scene["snd"] is not None
+
+
+def test_without_a_tiny_fx_nothing_is_sent(tide):
+    scene, clock = tide
+    for _ in range(5):
+        step(scene, clock)
+    assert not scene["snd"].present and not scene["snd"].beds
+
+
+def test_reef_sounds_follow_the_scene_and_stay_gentle(monkeypatch):
+    cues = []
+    scene, clock = load_scene(monkeypatch, cues=cues, cheerlights=True)
+    frames(scene, clock, 120)
+    while scene["surge"] is not None:
+        frames(scene, clock, 1)
+    heard = len(cues)
+    scene["wash_at"] = 0
+    scene["feed"](1, 3, 4)  # an orange wave washes as it breaks
+    frames(scene, clock, scene["surge"].release - scene["frame"])
+    assert not any("s_wash" in body for _, _, body in cues[heard:])
+    frames(scene, clock, 1)
+    assert sum("s_wash" in body for _, _, body in cues[heard:]) == 1
+    while scene["surge"] is not None:
+        frames(scene, clock, 1)
+    heard = len(cues)
+    scene["feed"](2, 3, 2)  # the next one, soon after, breaks quietly
+    frames(scene, clock, scene["surge"].release - scene["frame"] + 1)
+    assert not any("s_wash" in body for _, _, body in cues[heard:])
+    heard = len(cues)
+    scene["cheer_seen"](0xFF00C8)  # and so does the light changing colour
+    frames(scene, clock, 1)
+    assert sum("s_wash" in body for _, _, body in cues[heard:]) == 1
+    frames(scene, clock, 6000 - scene["frame"])
+    lines = [(ms, line) for ms, kind, body in cues for line in body.split("\n")]
+    assert lines[0][1] == "v 100"
+    assert any(line.startswith("b 0 t_reef ") for _, line in lines)
+    plays = [(ms, line.split()[1]) for ms, line in lines if line.startswith("p ")]
+    names = [name for _, name in plays]
+    assert names.count("s_wash") >= 2
+    # Five minutes: a sound every few seconds at most, never a cluster.
+    assert 30 <= len(plays) <= 150
+    assert all(names.count(n) >= 1 for n in ("t_damsel1", "r_fish1", "r_bubble1"))
+    assert 1 <= sum(n in scene["WHALES"] for n in names) <= 2
+    times = [ms for ms, _ in plays]
+    assert max(sum(t <= u < t + 5000 for u in times) for t in times) <= 4
+    assert any(line.startswith("b 1 t_chorus ") for _, line in lines)
+
+
+def test_sound_trouble_never_reaches_the_frame(monkeypatch, capsys):
+    scene, clock = load_scene(monkeypatch, cues=[])
+
+    def broken():
+        raise OSError("bus")
+
+    scene["snd"].update = broken
+    for _ in range(3):
+        step(scene, clock)
+    assert scene["frame"] == 3 and all(c >> 24 == 255 for c in scene["screen"])
+    assert capsys.readouterr().out.count("Luminous Tide sound") == 1
+
+
+def test_settings_page_only_reads_what_the_plugin_has(tide):
+    scene, _ = tide
+    page = (PLUGIN / "config.html").read_text()
+    for name in set(re.findall(r"placeholder\.(\w+)", page)):
+        assert name in scene
+    assert 'name="cheerlights"' in page
+    assert 'name="sound" value="on"' in page and 'name="sound" value="off"' in page

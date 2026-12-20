@@ -1,4 +1,8 @@
-"""Luminous Tide. A 128 x 128 jellyfish colony with an optional JSON feed."""
+"""Luminous Tide. A 128 x 128 jellyfish colony with an optional JSON feed.
+
+Optionally the shafts of light take the CheerLights colour and a Tiny FX W on
+the Qw/ST port plays the reef quietly.
+"""
 
 import math
 import time
@@ -10,9 +14,24 @@ from micropython import const
 from plugin_config import plugin_config
 
 settings = plugin_config(
-    "luminous_tide", {"show_fps": False, "data_url": "", "poll_seconds": 10}
+    "luminous_tide",
+    {
+        "show_fps": False,
+        "data_url": "",
+        "poll_seconds": 10,
+        "cheerlights": False,
+        "sound": "on",
+    },
 )
 show_fps = settings["show_fps"]
+cheerlights = settings["cheerlights"]
+# Older sound settings said quiet, normal or loud. Anything but off plays.
+sound_level = "off" if settings["sound"] == "off" else "on"
+try:
+    # Background sounds through a Tiny FX W on the Qw/ST port. Optional.
+    artsound = __import__(__name__ + "/artsound")
+except ImportError:
+    artsound = None
 data_url = settings["data_url"].strip() if isinstance(settings["data_url"], str) else ""
 # The firmware template evaluates attributes without escaping them.
 url_value = (
@@ -123,13 +142,16 @@ def reef():
     coral(34, 132, -0.6, 7, 3, teal)
 
 
-def seawater():
+def seawater(still=None):
     # Precompute a depth gradient at 16 light levels. One lookup per open pixel.
+    # Optionally keep the water without its added light for light_water().
     lut = words(128 * 16)
     for depth in range(128):
         for light in range(16):
             f = light / 15
             c = ramp(SEA, (0.81 - f * 0.29) * depth / 128 + 0.10)
+            if still is not None:
+                still[depth * 16 + light] = c
             add = (1 - depth / 128) ** 2 * f * 0.55
             lut[depth * 16 + light] = pack(
                 (c & 255) + 18 * add,
@@ -158,7 +180,8 @@ def map_depth(rocks: ptr32):
 
 reef()
 map_depth(REEF)
-BASE_WATER = seawater()
+STILL_WATER = words(128 * 16) if cheerlights else None
+BASE_WATER = seawater(STILL_WATER)
 WATER = BASE_WATER[:]
 
 
@@ -190,6 +213,31 @@ def tint_water(lut: ptr32, base: ptr32, level: int):
             if b > 255:
                 b = 255
         lut[i] = ((color >> 24) << 24) | r | (g << 8) | (b << 16)
+
+
+@micropython.viper
+def light_water(lut: ptr32, still: ptr32, red: int, green: int, blue: int, dim: int):
+    # Rebuild the light table with its shafts in another colour. Each level
+    # adds the same share of light as seawater(), and the water under a shaft
+    # dims by dim of 256 so a red or violet beam still reads as that colour.
+    for depth in range(128):
+        fall = (128 - depth) * (128 - depth)
+        for light in range(16):
+            i = (depth << 4) + light
+            # (1 - depth / 128) ** 2 * light / 15 * 0.55, out of 256
+            add = (fall * light * 141) // 245760
+            keep = 256 - ((add * dim) >> 8)
+            color = still[i]
+            r = (((color & 255) * keep) >> 8) + ((red * add) >> 8)
+            g = ((((color >> 8) & 255) * keep) >> 8) + ((green * add) >> 8)
+            b = ((((color >> 16) & 255) * keep) >> 8) + ((blue * add) >> 8)
+            if r > 255:
+                r = 255
+            if g > 255:
+                g = 255
+            if b > 255:
+                b = 255
+            lut[i] = ((color >> 24) << 24) | r | (g << 8) | (b << 16)
 
 
 @micropython.viper
@@ -1178,6 +1226,19 @@ fetching = False
 next_random = 0 if client is None else None
 count_feed = None
 
+# CheerLights (cheerlights.com) is one colour that anyone in the world can set.
+# ThingSpeak channel 1417 serves it as a hex code in plain text. Read it over
+# HTTP, so no TLS handshake stalls a frame, at most once a minute.
+CHEER_HOST = "api.thingspeak.com"
+CHEER_PATH = "/channels/1417/field/2/last.txt"
+cheer_client = None
+if cheerlights:
+    import fetch
+
+    cheer_client = fetch.AsyncFetch(
+        CHEER_HOST, port=80, use_tls=False, max_bytes=64, timeout=4
+    )
+
 
 # Optional, slow whole-reef motion shared by all three colours.
 NORMAL_TIDE = const(40)
@@ -1221,6 +1282,8 @@ def poll(now):
         if not fetching:
             if elapsed is not None and 0 <= elapsed < poll_seconds * 1000:
                 return
+            if cheer_fetching:
+                return  # one request at a time: the CheerLights colour first
             client.fetch(path, headers={"Accept": "application/json"})
             last_poll = now
             fetching = True
@@ -1240,6 +1303,143 @@ def poll(now):
             print("Luminous Tide using random motion:", type(error).__name__)
         random_motion()
     fetching = False
+
+
+# The feed's web colours are dim or muddy as light. Green is #008000.
+CHEER_VIVID = {
+    0xFF0000: 0xFF0000,  # red
+    0x008000: 0x00FF00,  # green
+    0x0000FF: 0x0030FF,  # blue
+    0x00FFFF: 0x00FFE6,  # cyan
+    0xFFFFFF: 0xFFFFFF,  # white
+    0xFDF5E6: 0xFFBE6E,  # oldlace, a warm white
+    0x800080: 0x9600FF,  # purple
+    0xFF00FF: 0xFF00C8,  # magenta
+    0xFFFF00: 0xFFDC00,  # yellow
+    0xFFA500: 0xFF6400,  # orange
+    0xFFC0CB: 0xFF5096,  # pink
+}
+# The plugin's own green-blue light, as seawater() adds it. Each light is
+# red, green and blue added at full strength, then how far it dims the water.
+OWN_LIGHT = (18, 135, 159, 0)
+CHEER_GAIN = const(346)  # CheerLights light, of 256
+CHEER_MS = const(60000)
+CHEER_STEPS = const(6)  # easing from one colour to the next takes six rebuilds
+CHEER_EVERY = const(5)  # frames apart
+cheer_last = None
+cheer_fetching = False
+cheer_failed = False
+cheer_rgb = None  # the colour of the light, once read
+cheer_next = None  # a new colour for advance() to ease in
+cheer_now = OWN_LIGHT
+cheer_from = cheer_to = OWN_LIGHT
+cheer_ease = None  # the frame the easing started
+shown_at = 0  # the frame the reef last came on screen
+
+
+def cheer_colour(reply):
+    """Return the light colour for a reply such as b"#FF0000", as 0xRRGGBB."""
+    text = bytes(reply).decode().strip().lower()
+    if (
+        len(text) != 7
+        or text[0] != "#"
+        or any(c not in "0123456789abcdef" for c in text[1:])
+    ):
+        raise ValueError("Expected a CheerLights colour")
+    value = int(text[1:], 16)
+    if value in CHEER_VIVID:
+        return CHEER_VIVID[value]
+    # Any other colour goes to full brightness. Black has no light to give.
+    r, g, b = value >> 16, (value >> 8) & 255, value & 255
+    top = max(r, g, b)
+    if top < 16:
+        raise ValueError("Too dark to light the water")
+    return (r * 255 // top) << 16 | (g * 255 // top) << 8 | (b * 255 // top)
+
+
+def cheer_light(rgb):
+    # A little more light than the plugin's own, so the colour reads at depth.
+    # The water under a shaft dims as much as the colour is saturated: red
+    # light looks red on blue water, white light simply brightens it.
+    r, g, b = rgb >> 16, (rgb >> 8) & 255, rgb & 255
+    gain = CHEER_GAIN
+    return r * gain >> 8, g * gain >> 8, b * gain >> 8, 256 - min(r, g, b)
+
+
+def cheer_seen(rgb):
+    global cheer_next
+    cheer_next = None if rgb == cheer_rgb else rgb
+
+
+def cheer_change():
+    # The light swells as it changes colour. The colony looks up: each jelly
+    # pulses in turn and a soft current stirs below the surface.
+    global cheer_rgb, cheer_next, cheer_from, cheer_to, cheer_ease
+    cheer_rgb, cheer_next = cheer_next, None
+    cheer_from, cheer_to = cheer_now, cheer_light(cheer_rgb)
+    cheer_ease = frame
+    current(rnd(40, 88), 20, 0.7)
+    for j in colony:
+        j.heat = max(j.heat, 0.7)
+        j.beat = frame + 2 + getrandbits(4)
+
+
+def cheer_step():
+    # Rebuild the light table a few times, never every frame.
+    global cheer_now, cheer_ease
+    age = frame - cheer_ease
+    if age <= 0 or age % CHEER_EVERY:
+        return
+    t = min(1, age / (CHEER_STEPS * CHEER_EVERY))
+    swell = 1 + 0.35 * math.sin(math.pi * t)
+    # MicroPython's zip() takes no strict argument.
+    cheer_now = tuple(
+        round(cheer_from[n] + (cheer_to[n] - cheer_from[n]) * t) for n in range(4)
+    )
+    red, green, blue, dim = cheer_now
+    light_water(
+        BASE_WATER,
+        STILL_WATER,
+        round(red * swell),
+        round(green * swell),
+        round(blue * swell),
+        dim,
+    )
+    tint_water(WATER, BASE_WATER, tide_level)
+    if t >= 1:
+        cheer_ease = None
+
+
+def cheer_poll(now):
+    global cheer_last, cheer_fetching, cheer_failed
+    try:
+        if not cheer_fetching:
+            # Leave the first seconds on screen to the host's fade. Wait for
+            # the feed, so only one request is ever in flight.
+            if fetching or frame - shown_at < 50:
+                return
+            elapsed = None if cheer_last is None else time.ticks_diff(now, cheer_last)
+            if elapsed is not None and 0 <= elapsed < CHEER_MS:
+                return
+            cheer_client.fetch(CHEER_PATH, headers={"Accept": "text/plain"})
+            cheer_last = now
+            cheer_fetching = True
+        elif not 0 <= time.ticks_diff(now, cheer_last) < 8000:
+            raise OSError("Colour expired")
+        state = cheer_client.update()
+        if state == fetch.AsyncFetch.FETCHING:
+            return
+        if state != fetch.AsyncFetch.DONE:
+            raise ValueError("Incomplete response")
+        cheer_seen(cheer_colour(cheer_client.body))
+        cheer_failed = False
+    except (OSError, ValueError, TypeError, IndexError, fetch.HTTPException) as error:
+        # Keep the light as it is and try again in a minute.
+        cheer_client.reset()
+        if not cheer_failed:
+            cheer_failed = True
+            print("Luminous Tide keeping its light:", type(error).__name__)
+    cheer_fetching = False
 
 
 def hatch(parent, power):
@@ -1435,6 +1635,10 @@ def advance():
     if surge is not None and frame - surge.release >= WAVE_FRAMES:
         surge = None
         WAKE[:] = bytes(len(WAKE))
+    if cheer_next is not None:
+        cheer_change()
+    if cheer_ease is not None:
+        cheer_step()
     if next_random is not None and frame >= next_random:
         batch()
         next_random = frame + 200
@@ -1494,6 +1698,95 @@ def digit(pixels: ptr32, x: int, bits: int):
             pixels[at] = OPAQUE
 
 
+# Background sounds, played quietly by a Pimoroni Tiny FX W with a speaker on
+# the Qw/ST port (artsound). The reef crackles all the time. Fish pop and
+# groupers grunt, more often in a crowded colony. A fish chorus swells in
+# every few minutes and while the colony is full. Bubbles rise when a jelly
+# hatches or pulses hard, water washes after each wave and as the light
+# changes colour, and a whale sings far off now and then. A sound the Tiny FX
+# does not have stays silent. Without one, or with the setting off, nothing
+# is sent and the cost is a failed look every 15 seconds at most.
+snd = artsound.Sound(sound_level) if artsound and sound_level == "on" else None
+DAMSELS = ("t_damsel1", "t_damsel2")
+# red grouper grunts (no free parrotfish recording found)
+GROUPERS = ("r_fish1", "r_fish2")
+BUBBLES = ("r_bubble1", "r_bubble2", "r_bubble3")
+WHALES = ("t_humpback", "r_whale1", "r_whale2")
+fish_at = 100  # frames, which pause with the reef
+grunt_at = 400
+bubble_at = 0
+wash_at = 0
+chorus_at = 1800
+chorus_end = chorus_fade = 0
+whale_at = 3000
+heard_surge = None
+heard_cheer = None
+heard_colony = len(colony)
+sound_said = False
+
+
+def hear():
+    global fish_at, grunt_at, bubble_at, wash_at, chorus_at, chorus_end
+    global chorus_fade, whale_at, heard_surge, heard_cheer, heard_colony, sound_said
+    try:
+        if not snd.present:
+            # No Tiny FX, so no cues: artsound only looks every 15 seconds.
+            snd.update()
+            if snd.present:
+                fish_at, grunt_at = frame + 60, frame + 300
+                whale_at = max(whale_at, frame + 1800)
+            return
+        crowd = len(colony) - 3  # nine young at most
+        snd.bed(0, "t_reef", 0.36 + tide_level * 0.0015, 3000)
+        if frame >= chorus_at:
+            chorus_end = frame + 500 + getrandbits(9)
+            chorus_at = chorus_end + 2400 + getrandbits(12)
+        if crowd >= 7:
+            chorus_end = max(chorus_end, frame + 400)  # a full colony sings longer
+        if frame < chorus_end:
+            snd.bed(1, "t_chorus", 0.22, 8000)
+            chorus_fade = frame + 170
+        elif frame < chorus_fade:
+            snd.bed(1, "t_chorus", 0.01, 8000)  # eight seconds to fade away
+        else:
+            snd.bed(1, None)
+        if frame >= fish_at:
+            fish_at = frame + int(rnd(120, 320) / (1 + crowd * 0.08))
+            snd.play(DAMSELS[getrandbits(1)], rnd(0.14, 0.26), getrandbits(9))
+        if frame >= grunt_at:
+            grunt_at = frame + int(rnd(400, 900) / (1 + crowd * 0.08))
+            snd.play(GROUPERS[getrandbits(1)], rnd(0.16, 0.24))
+        # A wave breaking out, at most one every 15 seconds or so and softer
+        # for a small one, or the light starting to change colour.
+        released = surge is not None and frame >= surge.release
+        changed = cheer_ease is not None and cheer_ease != heard_cheer
+        if (released and surge is not heard_surge and frame >= wash_at) or changed:
+            power = 6 if changed else surge.power
+            snd.play("s_wash", 0.18 + 0.025 * power)
+            wash_at = frame + 300 + getrandbits(7)
+            bubble_at = max(bubble_at, frame + 60)
+        if released:
+            heard_surge = surge
+        heard_cheer = cheer_ease
+        # A hatching, or an adult beating hard after a bloom or a wave.
+        hard = len(colony) > heard_colony
+        heard_colony = len(colony)
+        for i in range(3):
+            if colony[i].pulse >= 1 and colony[i].heat > 0.9:
+                hard = True
+        if hard and frame >= bubble_at:
+            bubble_at = frame + 200 + getrandbits(7)
+            snd.play(BUBBLES[getrandbits(8) % 3], rnd(0.16, 0.26))
+        if frame >= whale_at:
+            whale_at = frame + 3600 + getrandbits(12)
+            snd.play(WHALES[getrandbits(8) % 3], 0.14)
+        snd.update()
+    except Exception as error:  # never let the sound spoil the picture
+        if not sound_said:
+            sound_said = True
+            print("Luminous Tide sound:", repr(error))
+
+
 last_ms = None
 last_surface = None
 credit = 0
@@ -1505,7 +1798,7 @@ spray(69, 63, 0, 18, 20)
 
 
 def update():
-    global last_ms, last_surface, credit, frame, fps_count, fps_ms, fps
+    global last_ms, last_surface, credit, frame, fps_count, fps_ms, fps, shown_at
     now = time.ticks_ms()
     elapsed = 0 if last_ms is None else time.ticks_diff(now, last_ms)
     last_ms = now
@@ -1514,6 +1807,7 @@ def update():
         last_surface = id(screen)
         credit = 0
         fps_count = fps_ms = 0
+        shown_at = frame
     else:
         credit += elapsed
         fps_ms += elapsed
@@ -1526,10 +1820,14 @@ def update():
             fps_ms = fps_count = 0
     if client is not None:
         poll(now)
+    if cheer_client is not None:
+        cheer_poll(now)
     advance()
     pixels = memoryview(screen)
     render(pixels)
     if show_fps:
         digit(pixels, 3, DIGITS[fps // 10])
         digit(pixels, 7, DIGITS[fps % 10])
+    if snd is not None:
+        hear()
     frame += 1

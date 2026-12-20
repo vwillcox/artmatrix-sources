@@ -45,6 +45,7 @@ jobs:
         run: |
           make -C .micropython/mpy-cross -j2
           .micropython/mpy-cross/build/mpy-cross -march=armv7emsp -o "$RUNNER_TEMP/luminous_tide.mpy" luminous_tide/__init__.py
+          .micropython/mpy-cross/build/mpy-cross -march=armv7emsp -o "$RUNNER_TEMP/artsound.mpy" luminous_tide/artsound.py
       - name: Upload the install ZIP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,5 +1,7 @@
 target-version = "py314"
 builtins = ["ptr8", "ptr32", "screen"]
+# A copy of artsound.py from the Sound Box project, kept unchanged.
+extend-exclude = ["luminous_tide/artsound.py"]
 
 [lint]
 select = ["E4", "E7", "E9", "F", "I", "UP", "B", "ASYNC", "RUF"]
