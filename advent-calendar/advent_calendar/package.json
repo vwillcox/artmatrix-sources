@@ -1,0 +1,43 @@
+{
+  "name": "Advent Calendar",
+  "version": "0.1.0",
+  "hash": "9d9eb3872233",
+  "description": "An advent calendar: today's door opens and a little Blender film plays. Needs an SD card for the films",
+  "author": "Vincent Willcox",
+  "category": "Scenes",
+  "requires_internet": false,
+  "urls": [
+    [
+      "plugins/advent_calendar/__init__.py",
+      "__init__.py"
+    ],
+    [
+      "plugins/advent_calendar/config.html",
+      "config.html"
+    ],
+    [
+      "plugins/advent_calendar/feed.py",
+      "feed.py"
+    ],
+    [
+      "plugins/advent_calendar/font.py",
+      "font.py"
+    ],
+    [
+      "plugins/advent_calendar/kern.py",
+      "kern.py"
+    ],
+    [
+      "plugins/advent_calendar/layout.py",
+      "layout.py"
+    ],
+    [
+      "plugins/advent_calendar/store.py",
+      "store.py"
+    ],
+    [
+      "plugins/advent_calendar/thumbnail.png",
+      "thumbnail.png"
+    ]
+  ]
+}
