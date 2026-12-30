@@ -11,8 +11,8 @@ colours: the oldest on the left, the colour now on the right.
 - **The last 30 seconds** fill the panel, inside a ring of 30 lights that go out one a second.
   It steps up at **30, 20, 10 and 5**: bigger digits, more sparks, a brighter sky.
 - **From 10** a fuse is lit each second and the number takes that rocket's colour.
-- **Midnight:** all ten go up, each bursting in its own colour, then fireworks in the ten
-  colours play over HAPPY NEW YEAR and the year, all through 1 January. A new CheerLights
+- **Midnight:** all ten go up and burst, each in its own colour with the next for its
+  middle or ring, then more play over HAPPY NEW YEAR and the year, all through 1 January. A new CheerLights
   colour gets a volley of its own.
 
 ## Settings
@@ -35,6 +35,9 @@ Midnight is by the board's clock (whole seconds, set over the network) and its t
 - `tools/make_art.py` writes `art.bin`: the digits as
   distances from the middle of a neon tube, so one set is smooth at every size.
 - `tools/cities.py` draws the skylines into `cities.bin`; only the one showing is unpacked.
+- The fireworks are Blender's: `tools/shells.sh` renders seven kinds of shell (`shells3d.py`:
+  every star flown in 3D with drag and gravity, its trail as added light) and packs them as
+  runs of lit pixels in `shells.bin`. The board adds them to the sky in the live colours.
 - `tools/run.py` runs it on a computer at any date (`--date 2026-12-31T23:59:25`);
   `cap/run.sh` runs the demo on the board over USB, writing nothing to it, and prints frame
   times. `tools/build.sh`, then `repo-tools/build_repo.py`, then `tools/deploy.sh` installs it.

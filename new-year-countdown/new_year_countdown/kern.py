@@ -281,3 +281,78 @@ def neon(fb: ptr32, sdf: ptr8, at: int, cx: int, cy: int, scale: int, lut: ptr32
                 i += 1
         v += step
         y += 1
+
+
+@micropython.viper
+def inks(lut: ptr32, r: int, g: int, b: int, r2: int, g2: int, b2: int):
+    # a shell's light, by its rendered bytes: 0-127 how bright in the first colour, 128-255 in
+    # the second. The brightest go white
+    i = 0
+    while i < 128:
+        k = i * 3
+        if k > 256:
+            k = 256
+        w = 0
+        if i > 88:
+            w = (i - 88) * 5
+        j = 0
+        while j < 2:
+            if j:
+                cr = r2
+                cg = g2
+                cb = b2
+            else:
+                cr = r
+                cg = g
+                cb = b
+            cr = ((cr * k) >> 8) + w
+            cg = ((cg * k) >> 8) + w
+            cb = ((cb * k) >> 8) + w
+            if cr > 255:
+                cr = 255
+            if cg > 255:
+                cg = 255
+            if cb > 255:
+                cb = 255
+            lut[i + (j << 7)] = cr | (cg << 8) | (cb << 16)
+            j += 1
+        i += 1
+
+
+@micropython.viper
+def shell(fb: ptr32, sky: ptr8, data: ptr8, at: int, end: int, x0: int, y0: int, flip: int, lut: ptr32):
+    # adds one frame of a rendered shell (tools/pack_shells.py) where the sky shows: runs of
+    # x, y, count, then that many bytes. flip mirrors it
+    while at < end:
+        x = data[at]
+        y = y0 + data[at + 1]
+        n = data[at + 2]
+        at += 3
+        if y < 0 or y > 127:
+            at += n
+        else:
+            step = 1
+            x += x0
+            if flip:
+                x = x0 + x0 + 95 - x
+                step = -1
+            stop = at + n
+            row = y * 128
+            while at < stop:
+                if x >= 0 and x < 128:
+                    i = row + x
+                    if sky[i] > 127:
+                        w = lut[data[at]]
+                        p = fb[i]
+                        cr = (p & 255) + (w & 255)
+                        cg = ((p >> 8) & 255) + ((w >> 8) & 255)
+                        cb = ((p >> 16) & 255) + ((w >> 16) & 255)
+                        if cr > 255:
+                            cr = 255
+                        if cg > 255:
+                            cg = 255
+                        if cb > 255:
+                            cb = 255
+                        fb[i] = cr | (cg << 8) | (cb << 16) | OPAQUE
+                x += step
+                at += 1

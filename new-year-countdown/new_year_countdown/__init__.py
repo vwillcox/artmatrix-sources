@@ -222,8 +222,59 @@ def colours_now(quiet):
                 hot += 1
 
 
+# ---- the shells: fireworks rendered in Blender (tools/shells3d.py), coloured here ---------
+def load_shells():
+    with open(HERE + "/shells.bin", "rb") as f:
+        kinds, n = f.read(2)
+        ms = [int.from_bytes(f.read(2), "little") for _ in range(kinds)]
+        head = f.read(4 * (kinds * n + 1))
+        starts = array("I", [int.from_bytes(head[i:i + 4], "little") for i in range(0, len(head), 4)])
+        data = bytearray(starts[-1])
+        mv = memoryview(data)
+        at = 0
+        while at < len(data):
+            k = f.readinto(mv[at:])
+            if not k:
+                raise OSError("shells.bin is cut short")
+            at += k
+    # when each frame gives way to the next: close together at first (shells3d.py's TIMES)
+    until = [array("H", [int(length * ((i + 1.5) / n) ** 1.45) for i in range(n)]) for length in ms]
+    return n, starts, data, until
+
+
+FRAMES, STARTS, SHELLS, UNTIL = load_shells()
+KINDS = len(UNTIL)
+# those burning: [inks, kind or -1, ms so far, x, y, mirrored, frame]
+flames = [[array("i", [0] * 256), -1, 0, 0, 0, 0, 0] for _ in range(10)]
+flames_at = 0
+
+
+def burn(fb, dt):
+    for f in flames:
+        kind = f[1]
+        if kind < 0:
+            continue
+        until = UNTIL[kind]
+        n = f[6] if f[2] else 0
+        while n < FRAMES and until[n] <= f[2]:
+            n += 1
+        if n == FRAMES:
+            f[1] = -1
+            continue
+        f[6] = n
+        f[2] += dt
+        n += kind * FRAMES
+        K.shell(fb, SKY, SHELLS, STARTS[n], STARTS[n + 1], f[3], f[4], f[5], f[0])
+
+
+def no_fire():
+    rockets[:] = []
+    for f in flames:
+        f[1] = -1
+
+
 # ---- sparks and rockets -----------------------------------------------------------------
-NP = 760
+NP = 420
 PX = array("i", [0] * NP)  # position, 1/256 px
 PY = array("i", [0] * NP)
 VX = array("i", [0] * NP)  # speed, 1/256 px a second
@@ -262,33 +313,23 @@ def shock(n, speed, cols):
 
 def launch(x, rgb, top, big=False, kind=None):
     if kind is None:
-        kind = random.randrange(4)
+        kind = random.randrange(KINDS)
     v = math.sqrt(2 * 40 * (110 - top) + 900)  # just enough to reach top still climbing
     rockets.append([x * 256.0, (ROCKET_Y if big else 118) * 256.0, -v * 256, top * 256, rgb, big, kind])
 
 
 def burst(x, y, rgb, kind):
-    # 0 a ball, 1 a ball round a ring, 2 a willow that hangs, 3 a double ring
-    n = (76, 84, 60, 80)[kind]
-    speed = 36 + random.randrange(14)
-    life = (1400, 1500, 2300, 1400)[kind]
-    bright = word(lighten(rgb, 45)) & 0xFFFFFF
-    pale = word(lighten(rgb, 170)) & 0xFFFFFF
-    a0 = random.randrange(256)
-    for j in range(n):
-        a = (a0 + j * 256 // n + random.randrange(4)) & 255
-        w = bright
-        if kind == 0:
-            s = speed * (0.82 + 0.18 * random.random()) if j % 4 else speed * random.random() * 0.7
-        elif kind == 1:
-            s = speed * 1.15 if j & 1 else speed * 0.6 * random.random()
-            if not j & 1:
-                w = pale
-        elif kind == 2:
-            s = speed * (0.35 + 0.6 * random.random())
-        else:
-            s = speed * (1.1 if j & 1 else 0.55)
-        spark(x, y, int(s * TRIG[a]), int(s * TRIG[(a + 192) & 255]), life + random.randrange(-250, 250), w)
+    # one of Blender's shells, its middle or its ring in the next of the ten colours
+    global flames_at
+    f = flames[flames_at]
+    flames_at = (flames_at + 1) % len(flames)
+    i = colours.index(rgb) if rgb in colours else 0
+    for k in range(1, COUNT):
+        other = colours[(i + k) % COUNT]
+        if other != rgb:
+            break
+    K.inks(f[0], rgb[0], rgb[1], rgb[2], other[0], other[1], other[2])
+    f[1], f[2], f[3], f[4], f[5] = kind, 0, (x >> 8) - 48, (y >> 8) - 40, random.randrange(2)
     light_up(rgb, 1.0)
 
 
@@ -315,6 +356,7 @@ def sky(fb, dt, glow_rgb, glow):
     K.show(fb, BG, WORK, SKY, int(256 * math.exp(-dt / 85.0)),
            int(flash_rgb[0] * f + glow_rgb[0] * glow), int(flash_rgb[1] * f + glow_rgb[1] * glow),
            int(flash_rgb[2] * f + glow_rgb[2] * glow))
+    burn(fb, dt)
     for r in rockets:
         if r[5]:
             c = r[4]
@@ -474,7 +516,7 @@ def fireworks(fb, dt, year):
     global show_ms, sent, next_at, turn, hot_seen
     if show_ms == 0:
         light_up((255, 255, 255), 2.2)
-        rockets[:] = []
+        no_fire()
         extra[:] = []
         sent = 0
         next_at = 0
@@ -483,7 +525,7 @@ def fireworks(fb, dt, year):
     if sent < COUNT:
         if show_ms >= next_at:
             i = sent
-            launch(rocket_x(i), colours[i], (34, 20, 42, 26, 14, 30, 18, 40, 24, 32)[i], True, i % 4)
+            launch(rocket_x(i), colours[i], (34, 20, 42, 26, 14, 30, 18, 40, 24, 32)[i], True, (1, 0, 4, 2, 5, 6, 3)[i % 7])
             sent += 1
             next_at = show_ms + 230
             if sent == COUNT:
@@ -500,7 +542,7 @@ def fireworks(fb, dt, year):
             c = colours[turn % COUNT]
             turn += 1
         launch(14 + random.randrange(100), c, 14 + random.randrange(40))
-        next_at = show_ms + (260 if extra else 280 + random.randrange(480))
+        next_at = show_ms + (260 if extra else 420 + random.randrange(620))
     fly(fb, dt)
     sky(fb, dt, WAITING, 0.0)
     standing(fb, sent, COUNT)
@@ -518,10 +560,12 @@ def fireworks(fb, dt, year):
                 p = max(0, 260 - t)
                 digit(fb, ord(ch) - 48, x, 70 * 256, 225 + p * p // 500)
             x += step
-        k = min(256, max(0, since - 1100) // 3)
-        if k:
-            words(fb, "HAPPY", 9, 2, (255, 240, 215), k)
-            words(fb, "NEW YEAR", 27, 2, (255, 240, 215), k)
+        # then the words, a letter at a time
+        n = max(0, since - 1100) // 80
+        if n:
+            words(fb, ("HAPPY"[:n] + "     ")[:5], 9, 2, (255, 240, 215))
+        if n > 5:
+            words(fb, ("NEW YEAR"[:n - 5] + "        ")[:8], 27, 2, (255, 240, 215))
 
 
 # ---- time ------------------------------------------------------------------------------
@@ -573,7 +617,7 @@ def enter(new):
         second = None
         show_ms = 0
         if new != "show":
-            rockets[:] = []
+            no_fire()
 
 
 def update():
@@ -587,7 +631,7 @@ def update():
         mode = None
         load_city()  # the time zone may have been changed
         demo_at = now
-        rockets[:] = []
+        no_fire()
         for k in range(NP):
             LIFE[k] = 0
         K.fill(WORK, 0)
