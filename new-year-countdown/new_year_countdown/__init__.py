@@ -1,4 +1,5 @@
-# New Year Countdown: the time left to midnight on New Year's Eve in neon over a night city,
+# New Year Countdown: the time left to midnight on New Year's Eve in neon over a night city
+# (the board's time zone says which, or the setting),
 # with ten rockets waiting along the front, one in each of the last ten CheerLights colours
 # (cheerlights.com). The last 30 seconds fill the panel, stepping up at 20, 10 and 5; from 10
 # a fuse is lit each second, the oldest colour first and the newest last. At midnight all ten
@@ -23,9 +24,50 @@ K = __import__(HERE + "/kern")
 FONT = __import__(HERE + "/font")
 FEED = __import__(HERE + "/feed").get()
 
-cfg = plugin_config(NAME, {"stay": "on", "demo": "off"})
+cfg = plugin_config(NAME, {"stay": "on", "demo": "off", "city": "auto"})
 stay = cfg["stay"] != "off"  # hold the rotation here over midnight
 demo = cfg["demo"] == "on"  # the last half minute and the fireworks, now
+
+# the skylines in cities.bin (tools/cities.py), for the settings page
+CITIES = (
+    ("UK and Ireland", "london edinburgh glasgow cardiff belfast dublin"),
+    ("United States", "new_york washington chicago denver las_vegas san_francisco seattle honolulu"),
+    ("Canada", "toronto montreal vancouver"),
+    ("Australia and New Zealand", "sydney melbourne brisbane auckland"),
+    ("Spain and Portugal", "barcelona madrid lisbon"),
+    ("Europe", "paris amsterdam berlin rome athens istanbul moscow"),
+    ("Africa and the Middle East", "cairo cape_town dubai"),
+    ("Asia", "agra singapore shanghai tokyo"),
+    ("Latin America", "mexico_city rio"),
+)
+# the firmware's time zones with a skyline of their own; "city" for the rest. A zone can be
+# many places (one is all of the UK, Ireland and Portugal), so the best known stands for it
+# until another is picked
+ZONE_CITY = {"uk": "london", "central_europe": "paris", "eastern_europe": "athens", "moscow": "moscow",
+             "eastern": "new_york", "central": "chicago", "mountain": "denver", "pacific": "san_francisco",
+             "hawaii": "honolulu", "mexico": "mexico_city", "brazil": "rio", "egypt": "cairo",
+             "south_africa": "cape_town", "gulf": "dubai", "india": "agra", "china": "shanghai", "japan": "tokyo",
+             "sydney": "sydney", "brisbane": "brisbane", "nz": "auckland"}
+
+
+def city_known(name):
+    return name in ("auto", "city") or any([name in keys.split() for _group, keys in CITIES])
+
+
+city_choice = cfg["city"] if city_known(cfg["city"]) else "auto"
+
+
+def option(key, label):
+    return '<option value="%s"%s>%s</option>' % (key, " selected" if key == city_choice else "", label)
+
+
+def title(key):
+    return " ".join([w[0].upper() + w[1:] for w in key.split("_")])
+
+
+city_options = option("auto", "Match my time zone") + "".join(
+    ['<optgroup label="%s">%s</optgroup>' % (group, "".join([option(k, title(k)) for k in keys.split()]))
+     for group, keys in CITIES]) + option("city", "Any city")
 
 COUNT = 10  # the rockets, and the colours
 BACK = 1500  # ms without a frame that means it went off screen and came back
@@ -46,10 +88,7 @@ BG = bytearray(65536)
 WORK = bytearray(65536)  # the sparks' light and its fading trails
 
 
-def load_art():
-    with open(HERE + "/art.bin", "rb") as f:
-        f.read(4)
-        data = f.read()
+def unpack(data, bufs):
     try:
         import deflate
 
@@ -58,18 +97,53 @@ def load_art():
         import zlib
 
         z = io.BytesIO(zlib.decompress(data))
-    for buf in (PAL, IDX, SKY, SDF):
+    for buf in bufs:
         mv = memoryview(buf)
         n = 0
         while n < len(mv):
             k = z.readinto(mv[n:])
             if not k:
-                raise OSError("art.bin is cut short")
+                raise OSError("art cut short")
             n += k
 
 
-load_art()
-K.compose(BG, PAL, IDX, SKY, 0, 0, 0)
+with open(HERE + "/art.bin", "rb") as _f:
+    unpack(_f.read(), (SDF,))
+
+city_now = None
+
+
+def load_city():
+    # the skyline for the setting, or for the board's time zone, if it isn't the one loaded
+    global city_now
+    want = city_choice
+    if want == "auto":
+        try:
+            import config
+
+            want = ZONE_CITY.get(config.time_zone, "city")
+        except (ImportError, AttributeError):
+            want = "city"
+    if want == city_now:
+        return
+    with open(HERE + "/cities.bin", "rb") as f:
+        n = f.read(1)[0]
+        at = 1 + 20 * n
+        for _ in range(n):
+            row = f.read(20)
+            size = int.from_bytes(row[16:20], "little")
+            if row[:16].decode().strip() == want:
+                break
+            at += size
+        else:
+            raise ValueError("no skyline " + want)
+        f.seek(at)
+        unpack(f.read(size), (PAL, IDX, SKY))
+    K.compose(BG, PAL, IDX, SKY, 0, 0, 0)
+    city_now = want
+
+
+load_city()
 
 # the neon by distance from the tube's middle, 16 steps to a pixel
 CORE = bytearray(256)
@@ -332,14 +406,15 @@ def waiting(fb, dt, left, year):
     rgb = colours[-1]
     sky(fb, dt, rgb, 0.03)
     standing(fb, 0, 0)
-    words(fb, "NEW YEAR", 7, 2, (225, 225, 235))
+    # all of it up in the sky, clear of the landmarks
+    pale = (225, 225, 235)
+    words(fb, "NEW YEAR " + str(year) + " IN", 4, 1, pale)
     if left >= 86400:
         days = -(-left // 86400)
-        number(fb, days, 50, 256, rgb)
-        words(fb, "DAY" if days == 1 else "DAYS", 77, 2, (225, 225, 235))
+        number(fb, days, 30, 200, rgb)
+        words(fb, "DAY" if days == 1 else "DAYS", 48, 1, pale)
     else:
-        clock_face(fb, left, 50, rgb)
-        words(fb, "TO " + str(year), 77, 2, (225, 225, 235))
+        clock_face(fb, left, 32, rgb)
 
 
 def counting(fb, dt, ms):
@@ -510,6 +585,7 @@ def update():
     dt = 33 if back else max(1, min(gap, 100))
     if back:
         mode = None
+        load_city()  # the time zone may have been changed
         demo_at = now
         rockets[:] = []
         for k in range(NP):
@@ -572,5 +648,6 @@ def year_seconds(y):
 def process_config(form):
     # a switch that's off isn't posted at all
     out = {k: "on" if form.get(k) == "on" else "off" for k in ("stay", "demo")}
+    out["city"] = form.get("city") if city_known(form.get("city")) else "auto"
     with open(HERE + "/config.json", "w") as f:
         json.dump(out, f)

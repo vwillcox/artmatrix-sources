@@ -1,6 +1,6 @@
 # New Year Countdown
 
-A countdown to New Year for the Pimoroni Art Matrix, in neon over a night city. Ten rockets
+A countdown to New Year for the Pimoroni Art Matrix, in neon over a night skyline. Ten rockets
 wait along the front, one in each of the last ten [CheerLights](https://cheerlights.com)
 colours: the oldest on the left, the colour now on the right.
 
@@ -19,6 +19,7 @@ colours: the oldest on the left, the colour now on the right.
 
 | Setting | |
 | --- | --- |
+| Skyline | Match my time zone (default), or one of 40 cities: London, Edinburgh, Glasgow, Cardiff, Belfast, Dublin; New York, Washington, Chicago, Denver, Las Vegas, San Francisco, Seattle, Honolulu; Toronto, Montreal, Vancouver; Sydney, Melbourne, Brisbane, Auckland; Barcelona, Madrid, Lisbon; Paris, Amsterdam, Berlin, Rome, Athens, Istanbul, Moscow; Cairo, Cape Town, Dubai; Agra, Singapore, Shanghai, Tokyo; Mexico City, Rio. A zone covers many places and shows its best known city until another is picked: London for all the UK, Ireland and Portugal, Paris for Spain |
 | Stay on screen for midnight | On (default): once it comes round in the last 10 minutes of the year it stays until 3 minutes past. It can't bring itself on, so the rotation has to reach it in those 10 minutes |
 | Show me now (demo) | Plays the last 33 seconds and the fireworks each time it comes on |
 
@@ -31,8 +32,9 @@ Midnight is by the board's clock (whole seconds, set over the network) and its t
   service still brings a new colour at once. With no history read yet, one is allowed.
 - Staying on screen sets the firmware main program's `last_changed`, which Pimoroni's v1.0.0
   and the custom firmware both time the turn from. If a firmware hasn't it, turns go on as usual.
-- `tools/make_art.py` writes `art.bin`: CheerLights Scenes' fireworks city, and the digits as
+- `tools/make_art.py` writes `art.bin`: the digits as
   distances from the middle of a neon tube, so one set is smooth at every size.
+- `tools/cities.py` draws the skylines into `cities.bin`; only the one showing is unpacked.
 - `tools/run.py` runs it on a computer at any date (`--date 2026-12-31T23:59:25`);
   `cap/run.sh` runs the demo on the board over USB, writing nothing to it, and prints frame
   times. `tools/build.sh`, then `repo-tools/build_repo.py`, then `tools/deploy.sh` installs it.

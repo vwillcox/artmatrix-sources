@@ -7,7 +7,7 @@ mkdir -p build/new_year_countdown
 for name in __init__ cheer feed font kern; do
   uvx --from mpy-cross==1.29.0.post2 mpy-cross -march=armv7emsp -o "build/new_year_countdown/$name.mpy" "new_year_countdown/$name.py" || exit 1
 done
-for f in art.bin config.html package.json thumbnail.png; do
+for f in art.bin cities.bin config.html package.json thumbnail.png; do
   [ -f "new_year_countdown/$f" ] && cp "new_year_countdown/$f" build/new_year_countdown/
 done
 ls -l build/new_year_countdown

@@ -8,6 +8,7 @@
     --history C,C    colours before it starts, oldest first
     --change T:C,..  colours set while it runs
     --settings J     settings as JSON, e.g. '{"demo": "on"}'
+    --zone Z         the board's time zone key (default uk)
     --sheet FILE     the saved frames in rows of 6, 3x size
     --gif FILE       every third frame as a GIF, 3x size
 """
@@ -38,12 +39,15 @@ ap.add_argument("--at", default="1")
 ap.add_argument("--history", default="red,green,blue,purple,orange,cyan,white,magenta,yellow,pink,green,blue")
 ap.add_argument("--change", default="")
 ap.add_argument("--settings", default="{}")
+ap.add_argument("--zone", default="uk")
 ap.add_argument("--sheet")
 ap.add_argument("--gif")
 args = ap.parse_args()
 
 mock.set_clock(calendar.timegm(time.strptime(args.date, "%Y-%m-%dT%H:%M:%S")))
 mock.SETTINGS.update(json.loads(args.settings))
+sys.modules["config"] = type(sys)("config")
+sys.modules["config"].time_zone = args.zone
 random.seed(1)
 for n, name in enumerate(c for c in args.history.split(",") if c):
     mock.SCRIPT.append((-100000 + n, name, HEX[name]))

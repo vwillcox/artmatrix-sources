@@ -20,6 +20,7 @@ FW = os.path.expanduser("~/Projects/artmatrix/firmware/html")
 class P:
     stay = True
     demo = False
+    city_options = '<option value="auto" selected>Match my time zone</option><option value="glasgow">Glasgow</option>'
 
 
 def fill(template, **names):
@@ -55,6 +56,7 @@ with sync_playwright() as pw:
     pg.goto("http://board.test/config?plugin=new_year_countdown")
     pg.wait_for_timeout(300)
     print("page wider than the phone:", pg.evaluate("document.documentElement.scrollWidth > innerWidth"))
+    pg.select_option("select[name=city]", "glasgow")
     pg.click("input[name=demo]")
     pg.wait_for_timeout(500)
     pg.screenshot(path=os.path.join(ROOT, "cap", "out", "page_phone.png"), full_page=True)

@@ -1,6 +1,6 @@
-"""Makes new_year_countdown/art.bin: the night city (CheerLights Scenes' fireworks backdrop:
-palette, indexes and sky mask, 33792 bytes), then ten neon digits, each 40 x 56 bytes of
-distance from the middle of the tube (0..255 is 0..16 px). zlib-packed after b"CLZ1".
+"""Makes new_year_countdown/art.bin: ten neon digits, each 40 x 56 bytes of
+distance from the middle of the tube (0..255 is 0..16 px). zlib-packed.
+The skylines are tools/cities.py.
 
     uv run --with numpy python tools/make_art.py
 """
@@ -11,7 +11,6 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent.parent
-CITY = HERE.parent / "cheerlights" / "cheerlights" / "fireworks.bin"
 
 
 def arc(cx, cy, rx, ry, a0, a1):
@@ -42,8 +41,7 @@ DIGITS = [
 ]
 
 yy, xx = np.mgrid[0:56, 0:40].astype(float)
-out = bytearray(CITY.read_bytes())
-assert len(out) == 33792
+out = bytearray()
 for strokes in DIGITS:
     d = np.full((56, 40), 99.0)
     for s in strokes:
@@ -54,6 +52,6 @@ for strokes in DIGITS:
             t = np.clip(((xx - ax) * dx + (yy - ay) * dy) / n, 0, 1) if n else 0
             d = np.minimum(d, np.hypot(xx - ax - t * dx, yy - ay - t * dy))
     out += np.clip(d * 16, 0, 255).astype(np.uint8).tobytes()
-data = b"CLZ1" + zlib.compress(bytes(out), 9)
+data = zlib.compress(bytes(out), 9)
 (HERE / "new_year_countdown" / "art.bin").write_bytes(data)
 print("art.bin: %d bytes, %d unpacked" % (len(data), len(out)))

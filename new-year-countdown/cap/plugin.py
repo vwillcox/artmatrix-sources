@@ -24,10 +24,11 @@ plugin_config.plugin_config = lambda name, d: dict(d, demo="on")
 t = time.ticks_ms()
 plugin = __import__("/remote/build/new_year_countdown")
 print("import %d ms" % time.ticks_diff(time.ticks_ms(), t))
+print("skyline:", plugin.city_now)
 plugin_config.plugin_config = _real
 
 STAGES = ((3000, "33-31"), (13000, "30-21"), (23000, "20-11"), (28000, "10-6"), (33000, "5-1"), (37000, "launch"), (58000, "show"))
-SHOTS = (4000, 15000, 24500, 29500, 35000, 45000)
+SHOTS = (500, 15000, 24500, 29500, 35000, 45000)
 shots = [bytearray(65536) for _ in SHOTS]
 times = [[] for _ in STAGES]
 gc.collect()
