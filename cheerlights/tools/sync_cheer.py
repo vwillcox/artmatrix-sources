@@ -21,6 +21,7 @@ PLUGINS = [
     "starlane/starlane",
     "weather-scenes/weather_scenes",
     "luminous-tide/luminous_tide",
+    "new-year-countdown/new_year_countdown",
 ]
 
 check = "--check" in sys.argv

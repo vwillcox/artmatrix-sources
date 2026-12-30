@@ -1,0 +1,576 @@
+# New Year Countdown: the time left to midnight on New Year's Eve in neon over a night city,
+# with ten rockets waiting along the front, one in each of the last ten CheerLights colours
+# (cheerlights.com). The last 30 seconds fill the panel, stepping up at 20, 10 and 5; from 10
+# a fuse is lit each second, the oldest colour first and the newest last. At midnight all ten
+# go up, and fireworks in those colours play over the new year.
+import io
+import json
+import math
+import random
+import time
+from array import array
+
+from plugin_config import plugin_config
+
+try:
+    import timezones  # the firmware's: the board's clock is UTC, its zone is in the settings
+except ImportError:
+    timezones = None
+
+NAME = "new_year_countdown"
+HERE = __name__
+K = __import__(HERE + "/kern")
+FONT = __import__(HERE + "/font")
+FEED = __import__(HERE + "/feed").get()
+
+cfg = plugin_config(NAME, {"stay": "on", "demo": "off"})
+stay = cfg["stay"] != "off"  # hold the rotation here over midnight
+demo = cfg["demo"] == "on"  # the last half minute and the fireworks, now
+
+COUNT = 10  # the rockets, and the colours
+BACK = 1500  # ms without a frame that means it went off screen and came back
+CLOCK_SET = 1735689600  # 2025-01-01: a board clock before this hasn't been set yet
+STAY_BEFORE = 600  # s before midnight from which it stays on screen
+STAY_AFTER = 180  # and s after it
+DEMO_FROM = 33000  # ms before midnight the demo starts
+DEMO_SHOW = 26000  # ms of fireworks in it
+WAITING = (255, 190, 110)  # warm white, until the first colour is known
+TICKS = 30  # round the ring, one a second
+
+# ---- art -------------------------------------------------------------------------------
+PAL = bytearray(1024)
+IDX = bytearray(16384)
+SKY = bytearray(16384)  # how much of the sky's light each pixel takes: 0 in the city
+SDF = bytearray(22400)
+BG = bytearray(65536)
+WORK = bytearray(65536)  # the sparks' light and its fading trails
+
+
+def load_art():
+    with open(HERE + "/art.bin", "rb") as f:
+        f.read(4)
+        data = f.read()
+    try:
+        import deflate
+
+        z = deflate.DeflateIO(io.BytesIO(data), deflate.ZLIB)
+    except ImportError:  # on a PC
+        import zlib
+
+        z = io.BytesIO(zlib.decompress(data))
+    for buf in (PAL, IDX, SKY, SDF):
+        mv = memoryview(buf)
+        n = 0
+        while n < len(mv):
+            k = z.readinto(mv[n:])
+            if not k:
+                raise OSError("art.bin is cut short")
+            n += k
+
+
+load_art()
+K.compose(BG, PAL, IDX, SKY, 0, 0, 0)
+
+# the neon by distance from the tube's middle, 16 steps to a pixel
+CORE = bytearray(256)
+HALO = bytearray(256)
+HIDE = bytearray(256)
+for _i in range(256):
+    _d = _i / 16
+    CORE[_i] = int(150 * max(0.0, 1 - _d / 2.2))
+    HALO[_i] = 255 if _d < 2.8 else int(max(255 * (3.8 - _d), 95 * max(0.0, 1 - _d / 11) ** 2))
+    HIDE[_i] = int(255 * max(0.0, min(1.0, 1.6 - _d / 5)))
+LUT = array("i", [0] * 256)
+
+
+def soft(radius):
+    size = 2 * radius + 1
+    spr = bytearray(size * size)
+    for y in range(size):
+        for x in range(size):
+            d = math.sqrt((x - radius) ** 2 + (y - radius) ** 2) / (radius + 0.5)
+            if d < 1:
+                spr[y * size + x] = int(255 * (1 - d) ** 1.6)
+    return spr
+
+
+GLOW2 = soft(2)
+GLOW8 = soft(8)
+
+# a rocket, 7 x 17: cover and shade (192 up is a highlight) for kern.paint
+ROCKET_W, ROCKET_H = 7, 17
+_ART = ("...o...", "..ooo..", "..oOo..", ".ooOoo.", ".wwwww.", ".oOood.", ".oOood.", ".oOood.", ".wwwww.",
+        ".oOood.", "ooOoodd", "o.ood.d", "...s...", "...s...", "...s...", "...s...", "...s...")
+_SHADE = {"o": 175, "O": 215, "d": 95, "w": 250, "s": 70}
+ROCKET = bytearray(ROCKET_W * ROCKET_H * 2)
+for _y, _row in enumerate(_ART):
+    for _x, _c in enumerate(_row):
+        if _c != ".":
+            ROCKET[(_y * ROCKET_W + _x) * 2] = 255
+            ROCKET[(_y * ROCKET_W + _x) * 2 + 1] = _SHADE[_c]
+ROCKET_Y = 109  # the top of one standing
+RING = [(64 + int(48.5 * math.sin(i * 2 * math.pi / TICKS) + 48.5 + 0.5) - 48,
+         52 - int(48.5 * math.cos(i * 2 * math.pi / TICKS) + 48.5 + 0.5) + 48) for i in range(TICKS)]
+
+
+def rocket_x(i):
+    return 10 + i * 12
+
+
+def word(rgb, k=256):
+    return ((rgb[0] * k >> 8) | ((rgb[1] * k >> 8) << 8) | ((rgb[2] * k >> 8) << 16)) - 16777216
+
+
+def lighten(rgb, k):
+    return tuple([c + ((255 - c) * k >> 8) for c in rgb])
+
+
+# ---- the colours -----------------------------------------------------------------------
+colours = [WAITING] * COUNT  # the last ten, oldest first: rocket 0 is the oldest
+colours_seen = -1
+hot = 0  # goes up with each colour that is news
+
+
+def colours_now(quiet):
+    global colours_seen, hot
+    try:
+        FEED.update(quiet)
+    except Exception as e:  # never let the network stop the countdown
+        print(NAME + ":", repr(e))
+    if FEED.serial != colours_seen:
+        colours_seen = FEED.serial
+        h = [c[0] for c in FEED.history[:COUNT]]
+        if h:
+            # fewer than ten known: those there are, round again
+            for i in range(COUNT):
+                colours[COUNT - 1 - i] = h[i % len(h)]
+            if FEED.fresh:
+                hot += 1
+
+
+# ---- sparks and rockets -----------------------------------------------------------------
+NP = 760
+PX = array("i", [0] * NP)  # position, 1/256 px
+PY = array("i", [0] * NP)
+VX = array("i", [0] * NP)  # speed, 1/256 px a second
+VY = array("i", [0] * NP)
+LIFE = array("i", [0] * NP)  # ms left
+PW = array("i", [0] * NP)  # colour
+TRIG = array("i", [int(256 * math.cos(i * math.pi / 128)) for i in range(256)])
+slot = 0
+flash = 0.0
+flash_rgb = WAITING
+rockets = []  # [x, y, speed, burst height, colour, a big one drawn as a rocket, kind]
+
+
+def spark(x, y, vx, vy, life, w):
+    global slot
+    k = slot
+    slot = (k + 1) % NP
+    PX[k], PY[k], VX[k], VY[k], LIFE[k], PW[k] = x, y, vx, vy, life, w
+
+
+def light_up(rgb, k):
+    global flash, flash_rgb
+    flash = k
+    flash_rgb = rgb
+
+
+def shock(n, speed, cols):
+    # sparks thrown out from the ring all round
+    ws = [word(lighten(c, 50)) & 0xFFFFFF for c in cols]
+    for j in range(n):
+        a = j * 256 // n
+        c, s = TRIG[a], TRIG[(a + 192) & 255]
+        v = speed * (70 + random.randrange(60)) // 100
+        spark(64 * 256 + c * 48, 52 * 256 + s * 48, c * v, s * v, 450 + random.randrange(450), ws[j * len(ws) // n])
+
+
+def launch(x, rgb, top, big=False, kind=None):
+    if kind is None:
+        kind = random.randrange(4)
+    v = math.sqrt(2 * 40 * (110 - top) + 900)  # just enough to reach top still climbing
+    rockets.append([x * 256.0, (ROCKET_Y if big else 118) * 256.0, -v * 256, top * 256, rgb, big, kind])
+
+
+def burst(x, y, rgb, kind):
+    # 0 a ball, 1 a ball round a ring, 2 a willow that hangs, 3 a double ring
+    n = (76, 84, 60, 80)[kind]
+    speed = 36 + random.randrange(14)
+    life = (1400, 1500, 2300, 1400)[kind]
+    bright = word(lighten(rgb, 45)) & 0xFFFFFF
+    pale = word(lighten(rgb, 170)) & 0xFFFFFF
+    a0 = random.randrange(256)
+    for j in range(n):
+        a = (a0 + j * 256 // n + random.randrange(4)) & 255
+        w = bright
+        if kind == 0:
+            s = speed * (0.82 + 0.18 * random.random()) if j % 4 else speed * random.random() * 0.7
+        elif kind == 1:
+            s = speed * 1.15 if j & 1 else speed * 0.6 * random.random()
+            if not j & 1:
+                w = pale
+        elif kind == 2:
+            s = speed * (0.35 + 0.6 * random.random())
+        else:
+            s = speed * (1.1 if j & 1 else 0.55)
+        spark(x, y, int(s * TRIG[a]), int(s * TRIG[(a + 192) & 255]), life + random.randrange(-250, 250), w)
+    light_up(rgb, 1.0)
+
+
+def fly(fb, dt):
+    s = dt / 1000.0
+    for r in rockets[:]:
+        r[1] += r[2] * s
+        r[2] += 40 * 256 * s
+        x, y = int(r[0]), int(r[1])
+        for _ in range(3 if r[5] else 1):
+            spark(x, y + (ROCKET_H * 256 if r[5] else 0), random.randrange(-1100, 1100), random.randrange(1500, 6000),
+                  140 + random.randrange(220), 0x5090E0)
+        if y <= r[3] or r[2] > -12 * 256:
+            rockets.remove(r)
+            burst(x, y, r[4], r[6])
+
+
+def sky(fb, dt, glow_rgb, glow):
+    # the city, the sparks, and the sky lit by a burst or by the count
+    global flash
+    K.sparks(WORK, NP, PX, PY, VX, VY, LIFE, PW, dt)
+    flash = max(0.0, flash - dt * 0.003)
+    f = flash * 0.17
+    K.show(fb, BG, WORK, SKY, int(256 * math.exp(-dt / 85.0)),
+           int(flash_rgb[0] * f + glow_rgb[0] * glow), int(flash_rgb[1] * f + glow_rgb[1] * glow),
+           int(flash_rgb[2] * f + glow_rgb[2] * glow))
+    for r in rockets:
+        if r[5]:
+            c = r[4]
+            x, y = int(r[0]) >> 8, int(r[1]) >> 8
+            K.glow(fb, GLOW8, 17, x, y + ROCKET_H, 255, 170, 70)
+            K.paint(fb, ROCKET, ROCKET_W, ROCKET_H, x - 3, y, c[0], c[1], c[2])
+
+
+def standing(fb, first, lit):
+    # the rockets still on the ground, from the one numbered first; those before lit are
+    # burning at the fuse
+    for i in range(first, COUNT):
+        c = colours[i]
+        x = rocket_x(i)
+        K.glow(fb, GLOW8, 17, x, ROCKET_Y + 7, c[0] * 90 >> 8, c[1] * 90 >> 8, c[2] * 90 >> 8)
+        K.paint(fb, ROCKET, ROCKET_W, ROCKET_H, x - 3, ROCKET_Y, c[0], c[1], c[2])
+        if i < lit:
+            k = 170 + random.randrange(86)
+            K.glow(fb, GLOW8, 17, x, ROCKET_Y + 16, k, k * 170 >> 8, k * 70 >> 8)
+            K.glow(fb, GLOW2, 5, x + random.randrange(-1, 2), ROCKET_Y + 14 + random.randrange(3), 255, 230, 160)
+
+
+# ---- neon and words --------------------------------------------------------------------
+def digit(fb, n, x, y, scale):
+    K.neon(fb, SDF, n * 2240, x, y, scale, LUT, HIDE)
+
+
+def number(fb, n, y, scale, rgb):
+    # n in neon in the middle, its tubes 36 px tall at scale 256
+    K.tint(LUT, CORE, HALO, rgb[0], rgb[1], rgb[2])
+    text = str(n)
+    step = 29 * scale
+    x = 64 * 256 - step * (len(text) - 1) // 2
+    for ch in text:
+        digit(fb, ord(ch) - 48, x, y * 256, scale)
+        x += step
+
+
+def clock_face(fb, left, y, rgb):
+    K.tint(LUT, CORE, HALO, rgb[0], rgb[1], rgb[2])
+    h, m, s = left // 3600, left // 60 % 60, left % 60
+    # HH:MM:SS, or M:SS in the last hour
+    if h:
+        scale, pairs = 132, ((h // 10, h % 10), (m // 10, m % 10), (s // 10, s % 10))
+    else:
+        scale, pairs = 215, ((m // 10, m % 10), (s // 10, s % 10))
+    step = 28 * scale
+    gap = 15 * scale
+    x = 64 * 256 - (step * (2 * len(pairs) - 1) + gap * (len(pairs) - 1)) // 2
+    r = 2 if h else 3
+    for i, pair in enumerate(pairs):
+        if i:
+            cx = (x - step + (step + gap) // 2) >> 8
+            for dy in (-7 * scale, 7 * scale):
+                yy = y + (dy >> 8)
+                for a in range(-r + 1, r):
+                    for b in range(-r + 1, r):
+                        if abs(a) + abs(b) < r:
+                            pixel(fb, cx + a, yy + b, rgb)
+            x += gap
+        for n in pair:
+            digit(fb, n, x, y * 256, scale)
+            x += step
+
+
+def pixel(fb, x, y, rgb):
+    i = (y * 128 + x) * 4
+    c = lighten(rgb, 110)
+    fb[i], fb[i + 1], fb[i + 2] = c[0], c[1], c[2]
+
+
+def words(fb, text, y, s, rgb, k=256):
+    w = FONT.width(text, s)
+    FONT.draw(K, fb, text, (129 - w) // 2, y, s, word(rgb, k), -16777216)
+
+
+# ---- the scenes ------------------------------------------------------------------------
+second = None  # the last second counted
+show_ms = 0  # into the fireworks
+sent = 0  # of the ten
+next_at = 0
+turn = 0  # through the ten colours
+hot_seen = 0
+extra = []
+
+
+def waiting(fb, dt, left, year):
+    # more than a minute to go
+    rgb = colours[-1]
+    sky(fb, dt, rgb, 0.03)
+    standing(fb, 0, 0)
+    words(fb, "NEW YEAR", 7, 2, (225, 225, 235))
+    if left >= 86400:
+        days = -(-left // 86400)
+        number(fb, days, 50, 256, rgb)
+        words(fb, "DAY" if days == 1 else "DAYS", 77, 2, (225, 225, 235))
+    else:
+        clock_face(fb, left, 50, rgb)
+        words(fb, "TO " + str(year), 77, 2, (225, 225, 235))
+
+
+def counting(fb, dt, ms):
+    # the last minute: ms to go, 1 to 59999
+    global second
+    n = (ms + 999) // 1000
+    into = n * 1000 - ms  # ms into this second
+    newest = colours[-1]
+    rgb = colours[COUNT - n] if n <= COUNT else newest
+    if n != second:
+        second = n
+        if n in (30, 20, 10):
+            # each step is bigger, with more of the colours in it
+            cols = [newest] if n == 30 else colours[5:] if n == 20 else colours
+            shock({30: 60, 20: 90, 10: 130}[n], {30: 26, 20: 36, 10: 46}[n], cols)
+            light_up(newest, {30: 0.8, 20: 1.1, 10: 1.5}[n])
+        elif n <= 5:
+            shock(70 + (5 - n) * 14, 44 + (5 - n) * 5, (rgb,))
+            light_up(rgb, 1.3 + (5 - n) * 0.15)
+        elif n < 10:
+            light_up(rgb, 0.8)
+        elif n < 20:
+            light_up(newest, 0.35)
+    ramp = 0.02 if n > 30 else 0.03 + (30 - n) * 0.004
+    fly(fb, dt)
+    sky(fb, dt, rgb, ramp)
+    standing(fb, 0, COUNT + 1 - n)  # at 10 the first is lit, at 1 the last
+    if n > 30:
+        size, kick = 256, 0
+    elif n > 20:
+        size, kick = 290, 40
+    elif n > 10:
+        size, kick = 318, 55
+    elif n > 5:
+        size, kick = 340, 90
+    else:
+        size, kick = 410, 190
+    if n == 10:
+        size = 325
+    if n in (30, 20):
+        kick = 130
+    if n <= 30:
+        # the ring: a tick a second, in the ten colours, the going one fading out
+        for i in range(n):
+            c = colours[i * COUNT // TICKS]
+            k = 256 if i < n - 1 else 256 - into * 256 // 1000
+            x, y = RING[i]
+            K.glow(fb, GLOW2, 5, x, y, c[0] * k >> 8, c[1] * k >> 8, c[2] * k >> 8)
+    if into < 350:
+        p = 350 - into
+        size += kick * p * p // 122500
+    number(fb, n, 52, size, rgb)
+
+
+def fireworks(fb, dt, year):
+    # the ten rockets, then a show in their colours over the year
+    global show_ms, sent, next_at, turn, hot_seen
+    if show_ms == 0:
+        light_up((255, 255, 255), 2.2)
+        rockets[:] = []
+        extra[:] = []
+        sent = 0
+        next_at = 0
+        hot_seen = hot
+    show_ms += dt
+    if sent < COUNT:
+        if show_ms >= next_at:
+            i = sent
+            launch(rocket_x(i), colours[i], (34, 20, 42, 26, 14, 30, 18, 40, 24, 32)[i], True, i % 4)
+            sent += 1
+            next_at = show_ms + 230
+            if sent == COUNT:
+                next_at = show_ms + 2200
+    elif hot != hot_seen:
+        # a new colour during the party: a volley of its own
+        hot_seen = hot
+        extra[:] = [colours[-1]] * 4
+        next_at = show_ms
+    elif show_ms >= next_at:
+        if extra:
+            c = extra.pop()
+        else:
+            c = colours[turn % COUNT]
+            turn += 1
+        launch(14 + random.randrange(100), c, 14 + random.randrange(40))
+        next_at = show_ms + (260 if extra else 280 + random.randrange(480))
+    fly(fb, dt)
+    sky(fb, dt, WAITING, 0.0)
+    standing(fb, sent, COUNT)
+    since = show_ms - 3300
+    if since > 0:
+        # the year comes on a digit at a time, its colours moving through the ten
+        text = str(year)
+        step = 29 * 225
+        x = 64 * 256 - step * (len(text) - 1) // 2
+        for i, ch in enumerate(text):
+            t = since - i * 260
+            if t > 0:
+                c = colours[(i + show_ms // 1400) % COUNT]
+                K.tint(LUT, CORE, HALO, c[0], c[1], c[2])
+                p = max(0, 260 - t)
+                digit(fb, ord(ch) - 48, x, 70 * 256, 225 + p * p // 500)
+            x += step
+        k = min(256, max(0, since - 1100) // 3)
+        if k:
+            words(fb, "HAPPY", 9, 2, (255, 240, 215), k)
+            words(fb, "NEW YEAR", 27, 2, (255, 240, 215), k)
+
+
+# ---- time ------------------------------------------------------------------------------
+tick = None
+tick_at = 0
+off = 0
+eve = None  # local seconds of the next midnight of the year
+year = 0  # and the year it brings
+
+
+def local_ms(now):
+    """Local seconds and the ms into this one, or None before the clock is set. Whole numbers
+    only: the board's floats are single precision."""
+    global tick, tick_at, off
+    t = int(time.time())
+    if t < CLOCK_SET:
+        return None
+    if t != tick:
+        tick, tick_at = t, now
+        try:
+            off = timezones.utc_offset(t) * 60
+        except Exception:
+            off = 0
+    return t + off, min(999, time.ticks_diff(now, tick_at))
+
+
+def keep_turn(go=False):
+    # stays on screen, or (go) moves on at once. The firmware, Pimoroni's and the custom one,
+    # moves on when its main program's last_changed is older than the turn's length, so that
+    # is brought up to now, or put long ago. On a firmware without it, turns go on as usual
+    try:
+        m = __import__("__main__")
+        if hasattr(m, "last_changed") and hasattr(m, "start_transition"):
+            m.last_changed = time.time() - (1000000 if go else 0)
+    except Exception:
+        pass
+
+
+last = None
+demo_at = 0
+mode = None
+
+
+def enter(new):
+    # a different scene: the count and the show each start clean
+    global mode, second, show_ms
+    if new != mode:
+        mode = new
+        second = None
+        show_ms = 0
+        if new != "show":
+            rockets[:] = []
+
+
+def update():
+    global last, demo_at, eve, year, mode, second, show_ms
+    now = time.ticks_ms()
+    gap = BACK + 1 if last is None else time.ticks_diff(now, last)
+    last = now
+    back = not 0 <= gap <= BACK
+    dt = 33 if back else max(1, min(gap, 100))
+    if back:
+        mode = None
+        demo_at = now
+        rockets[:] = []
+        for k in range(NP):
+            LIFE[k] = 0
+        K.fill(WORK, 0)
+    fb = memoryview(screen)
+
+    at = local_ms(now)
+    if at is not None and (eve is None or at[0] >= eve or eve - at[0] > 32000000):
+        year = time.gmtime(at[0])[0] + 1
+        eve = time.mktime((year, 1, 1, 0, 0, 0, 0, 0))
+
+    if demo:
+        t = time.ticks_diff(now, demo_at)
+        ms = DEMO_FROM - t
+        colours_now(ms > 31000 or ms < -3000 or not FEED.history)
+        over = ms < -DEMO_SHOW
+        keep_turn(over)  # the next plugin's turn when it's over; on its own, round again
+        if over:
+            demo_at = now
+        if ms > 0:
+            enter("count")
+            counting(fb, dt, ms)
+        else:
+            enter("show")
+            fireworks(fb, dt, year or 2027)
+        return
+
+    if at is None:
+        colours_now(True)
+        enter("wait")
+        sky(fb, dt, colours[-1], 0.03)
+        standing(fb, 0, 0)
+        words(fb, "NEW YEAR", 30, 2, (225, 225, 235))
+        words(fb, "WAITING FOR THE TIME", 56, 1, (150, 150, 165))
+        return
+
+    left = eve - at[0]
+    since = at[0] - (eve - year_seconds(year - 1))  # into this year
+    party = since < 86400
+    if stay and (left <= STAY_BEFORE or since < STAY_AFTER):
+        keep_turn()
+    colours_now((left > 60 and (not party or since > 4)) or not FEED.history)
+    if party:
+        enter("show")
+        fireworks(fb, dt, year - 1)
+    elif left > 60:
+        enter("wait")
+        waiting(fb, dt, left, year)
+    else:
+        enter("count")
+        counting(fb, dt, max(1, left * 1000 - at[1]))
+
+
+def year_seconds(y):
+    return 31622400 if y % 4 == 0 and (y % 100 or y % 400 == 0) else 31536000
+
+
+# ---- the settings page -----------------------------------------------------------------
+def process_config(form):
+    # a switch that's off isn't posted at all
+    out = {k: "on" if form.get(k) == "on" else "off" for k in ("stay", "demo")}
+    with open(HERE + "/config.json", "w") as f:
+        json.dump(out, f)
